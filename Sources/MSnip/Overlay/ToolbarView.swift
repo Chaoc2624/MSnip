@@ -405,13 +405,13 @@ extension ToolbarView {
                 return (1.0, .semibold)
             case "arrow.up.right":
                 return (0.0, .semibold)
-            case "character":
+            case "pin":
                 return (0.5, .semibold)
             case "xmark":
                 return (-0.5, .semibold)
-            case "text.viewfinder", "function", "character.bubble":
+            case "function":
                 return (1.0, .medium)
-            case "checkerboard.rectangle", "drop.circle", "eraser", "pin", "square.and.arrow.down", "cursorarrow.click.2", "camera.viewfinder":
+            case "checkerboard.rectangle", "drop.circle", "eraser", "square.and.arrow.down", "cursorarrow.click.2", "camera.viewfinder":
                 return (0.5, .medium)
             default:
                 if name.hasSuffix(".circle") { return (1.0, .medium) }

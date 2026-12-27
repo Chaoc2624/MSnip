@@ -72,7 +72,7 @@ extension ToolbarView {
         let textActive = (activeTool == .text)
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
-            symbol: "character",
+            symbol: CanvasAction.text.symbol,
             hasChevron: true,
             active: textActive,
             tip: L("文字标注 (%@ · 拖拽可拉出引导线 · %@ 切胶囊底)", keyUpper(.text), keyUpper(.textCapsule)),
@@ -123,7 +123,7 @@ extension ToolbarView {
         } else {
             x = appendDivider(at: x, into: &list)
             // 3) 页面内交互与多模态功能键（长截图 / 录视频 / 页内实况识字 / 页内翻译）
-            list.append(iconAction(x: &x, y: y, h: h, symbol: "msnip.longshot", tip: L("滚动长截图 (%@)", keyUpper(.longShot)), enabled: true, action: .startLongShot))
+            list.append(iconAction(x: &x, y: y, h: h, symbol: CanvasAction.longShot.symbol, tip: L("滚动长截图 (%@)", keyUpper(.longShot)), enabled: true, action: .startLongShot))
             list.append(iconAction(x: &x, y: y, h: h, symbol: "video", tip: L("选区录制 GIF / MP4 视频 (%@)", keyUpper(.record)), enabled: true, action: .startRecording))
             let ocrTip: String = switch ocrPresentation {
             case .auto:       L("提取文字：小块区域直接复制，大区域打开双栏对照 (%@ · ⌥+点击换另一种)", keyUpper(.ocr))
@@ -132,7 +132,7 @@ extension ToolbarView {
             }
             list.append(iconAction(
                 x: &x, y: y, h: h,
-                symbol: "text.viewfinder",
+                symbol: CanvasAction.ocr.symbol,
                 tip: ocrTip,
                 enabled: true,
                 tint: Self.inkDark,
@@ -153,7 +153,7 @@ extension ToolbarView {
                     : L("截图翻译：原位替换译文 (%@ · ⌥+点击打开双栏流式面板)", keyUpper(.translate)))
             list.append(iconAction(
                 x: &x, y: y, h: h,
-                symbol: "character.bubble",
+                symbol: CanvasAction.translate.symbol,
                 tip: trTip,
                 enabled: true,
                 active: inPlaceTranslateActive,

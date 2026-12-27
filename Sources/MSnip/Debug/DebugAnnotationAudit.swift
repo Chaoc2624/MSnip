@@ -145,5 +145,19 @@ extension DebugSettingsPersistenceAudit {
         else { return ["Deleting edited text did not restore defaults and undo"] }
         return []
     }
+
+    static func auditToolbarSymbols() -> [String] {
+        // 直接用菜单与工具栏的绘制入口，防止自绘符号漏注册或在某个倍率下得到空蒙版。
+        for action in [CanvasAction.text, .longShot, .ocr, .translate] {
+            let symbol = action.symbol
+            guard MSnipUITheme.menuSymbol(symbol)?.isTemplate == true else { return ["Missing menu icon: \(symbol)"] }
+            for scale: CGFloat in [1, 2, 3] {
+                guard GeekTheme.symbolEntry(symbol, pointSize: 14, weight: .medium, scale: scale) != nil else {
+                    return ["Empty toolbar icon: \(symbol) at \(scale)x"]
+                }
+            }
+        }
+        return []
+    }
 }
 #endif

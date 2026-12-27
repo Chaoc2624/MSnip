@@ -302,6 +302,7 @@ enum DebugSettingsPersistenceAudit {
         failures += auditTranslationSwitch()
         failures += auditAnnotationPreferences()
         failures += auditPolylineInput()
+        failures += auditToolbarSymbols()
         return failures
     }
 
