@@ -153,7 +153,7 @@ struct ResultPaneLayout {
     }
 }
 
-/// 设置和预览共用。窗口之间换焦点不触发关窗，只在应用离开前台且稳定后复核。
+/// 设置、预览和划词翻译共用。窗口之间换焦点不触发关窗，只在应用离开前台且稳定后复核。
 @MainActor
 final class AppSwitchAutoClose {
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
