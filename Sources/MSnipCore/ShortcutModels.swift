@@ -61,11 +61,11 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         switch self {
         case .capture:           return "viewfinder"
         case .pin:               return "pin"
-        case .ocr:               return "text.viewfinder"
-        case .translate:         return "character.bubble"
+        case .ocr:               return CanvasAction.ocr.symbol
+        case .translate:         return CanvasAction.translate.symbol
         case .textTranslate:     return "text.bubble"
         case .translateReplace:  return "arrow.left.arrow.right.square"
-        case .longShot:          return "msnip.longshot"
+        case .longShot:          return CanvasAction.longShot.symbol
         case .record:            return "video"
         case .delayedCapture:    return "timer"
         case .fullScreenCapture: return "rectangle.dashed"
@@ -297,9 +297,9 @@ public enum CanvasAction: String, CaseIterable, Codable, Sendable {
 
     public var symbol: String {
         switch self {
-        case .copy: return "doc.on.doc";       case .quickSave: return "square.and.arrow.down"; case .pin: return "pin";             case .ocr: return "text.viewfinder"
-        case .translate: return "character.bubble"; case .longShot: return "msnip.longshot";    case .record: return "video";        case .cancel: return "xmark.circle"
-        case .rect: return "rectangle";        case .arrow: return "arrow.up.right";            case .pen: return "pencil";          case .text: return "character"
+        case .copy: return "doc.on.doc";       case .quickSave: return "square.and.arrow.down"; case .pin: return "pin";             case .ocr: return "msnip.ocr"
+        case .translate: return "msnip.translate"; case .longShot: return "msnip.longshot";    case .record: return "video";        case .cancel: return "xmark.circle"
+        case .rect: return "rectangle";        case .arrow: return "arrow.up.right";            case .pen: return "pencil";          case .text: return "msnip.text"
         case .step: return "1.circle";         case .mosaic: return "checkerboard.rectangle";   case .eraser: return "eraser";       case .textCapsule: return "capsule"
         case .cornerRadius: return "app";      case .backdropOrCoord: return "scope";           case .watermark: return "signature"; case .snapWindow: return "macwindow"
         case .caliper: return "ruler";         case .eyedropper: return "eyedropper";           case .copyCoord: return "scope";     case .toggleMagnifier: return "magnifyingglass"

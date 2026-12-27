@@ -45,9 +45,6 @@ final class OverlaySession {
         if let id = ScreenCapturer.screenDisplayID(screen) { lastSelectionByDisplay[id] = rect }
     }
 
-    var onStyleUpdated: ((Int, CGFloat) -> Void)?
-    var onCapsuleUpdated: ((Bool) -> Void)?
-    var onArrowStyleUpdated: ((ArrowStyle) -> Void)?
     var onPrefsUpdated: ((ColorCopyFormat, Bool) -> Void)?
     var onRecordingPrefsUpdated: ((ToolbarView.RecordingSetup) -> Void)?
     var onWatermarkConfigUpdated: ((CaptureWatermarkConfig) -> Void)?
@@ -68,12 +65,9 @@ final class OverlaySession {
     func start(
         snapshots: [ScreenSnapshot],
         regionDetector: RegionDetector,
-        colorIndex: Int,
-        lineWidth: CGFloat,
+        annotationSettings: AnnotationSettings,
         colorCopyFormat: ColorCopyFormat,
         showShortcutTips: Bool,
-        textCapsule: Bool = false,
-        arrowStyle: ArrowStyle = .classic,
         pinHint: String,
         saveFolderOptions: [QuickSaveFolder] = [],
         recordingSetup: ToolbarView.RecordingSetup = .init(),
@@ -98,16 +92,12 @@ final class OverlaySession {
             let view = OverlayView(
                 snapshot: snap,
                 regionDetector: regionDetector,
-                initialColorIndex: colorIndex,
-                initialLineWidth: lineWidth,
+                annotationSettings: annotationSettings,
                 colorCopyFormat: colorCopyFormat,
                 showShortcutTips: showShortcutTips,
                 lastHistorySelection: Self.lastSelectionByDisplay[snap.displayID],
                 pinHint: pinHint
             )
-            view.style.textCapsule = textCapsule
-            view.style.arrowStyle = arrowStyle
-            view.toolbar.textCapsule = textCapsule
             view.toolbar.recordingSetup = recordingSetup
             view.toolbar.showsShelfButton = manualShelf != nil
             view.toolbar.canvasKeyMap = canvasKeyMap
@@ -149,9 +139,6 @@ final class OverlaySession {
                 self.activateView(sender)
                 return true
             }
-            view.onStyleChanged = { [weak self] cIdx, width in self?.onStyleUpdated?(cIdx, width) }
-            view.onCapsuleChanged = { [weak self] enabled in self?.onCapsuleUpdated?(enabled) }
-            view.onArrowStyleChanged = { [weak self] style in self?.onArrowStyleUpdated?(style) }
             view.onPrefsChanged = { [weak self, weak view] fmt, showTips in
                 guard let self, let view else { return }
                 self.onPrefsUpdated?(fmt, showTips)

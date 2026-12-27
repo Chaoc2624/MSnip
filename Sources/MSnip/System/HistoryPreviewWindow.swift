@@ -15,6 +15,7 @@ final class HistoryPreviewController: NSObject, NSWindowDelegate, ReleasableWind
     var onQuickSaveImage: ((CGImage, CGFloat) -> Void)?
     var onSaveImageAs: ((CGImage, CGFloat) -> Void)?
     weak var shelf: ShelfPanelController?
+    var annotationSettings: AnnotationSettings?
     var isWindowVisible: Bool { window?.isVisible ?? false }
 
     struct Source {

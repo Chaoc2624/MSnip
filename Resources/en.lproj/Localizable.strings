@@ -190,6 +190,7 @@
 "系统离线 & 传统云翻译" = "Offline & Cloud Translation";
 "自定义" = "Custom";
 "自定义…" = "Customize…";
+"折线模式（单击加点，双击或回车完成，Esc 取消）" = "Polyline mode (click to add points, double-click or press Return to finish, Esc to cancel)";
 "本机免 Key" = "Local · No Key";
 "✓ 当前" = "✓ Current";
 
@@ -1481,12 +1482,12 @@
 "实线空心框" = "Solid outline";
 "虚线框" = "Dashed outline";
 "半透明填充" = "Tinted fill";
-"经典实心箭头（选中后拖中点可弯成曲线）" = "Classic arrow (drag midpoint to curve)";
-"渐宽实心箭头（选中后拖中点可弯成曲线）" = "Tapered arrow (drag midpoint to curve)";
-"纤细开放箭头（选中后拖中点可弯成曲线）" = "Open V arrow (drag midpoint to curve)";
-"双向箭头（选中后拖中点可弯成曲线）" = "Double-headed arrow (drag midpoint to curve)";
+"经典实心箭头（拖动中点添加锚点）" = "Classic arrow (drag a midpoint to add an anchor)";
+"渐宽实心箭头（拖动中点添加锚点）" = "Tapered arrow (drag a midpoint to add an anchor)";
+"纤细开放箭头（拖动中点添加锚点）" = "Open V arrow (drag a midpoint to add an anchor)";
+"双向箭头（拖动中点添加锚点）" = "Double-headed arrow (drag a midpoint to add an anchor)";
 "切换实线 / 虚线箭杆" = "Toggle solid / dashed shaft";
-"切换实线 / 虚线（选中后拖中点可弯成曲线）" = "Toggle solid / dashed (drag midpoint to curve)";
+"切换实线 / 虚线（拖动中点添加锚点）" = "Toggle solid / dashed (drag a midpoint to add an anchor)";
 "切换圆角胶囊底色标签 (K / ⌘B)" = "Toggle the rounded label background (K / ⌘B)";
 "胶囊底" = "Pill";
 "小号 (2)" = "Small (2)";

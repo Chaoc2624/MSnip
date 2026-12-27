@@ -94,7 +94,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     var translationToken: UInt64 = 0
     var translationTask: Task<Void, Never>?
     var dictionaryTask: Task<Void, Never>?
-    var pendingAutoCloseWork: DispatchWorkItem?
+    private let autoClose = AppSwitchAutoClose()
     var copyFeedbackWork: DispatchWorkItem?
     var streamingRelayoutWork: DispatchWorkItem?
     /// 当前会话按 `mode|src|dst|profileID|source` 缓存已完成的成功结果（复用 `[String: String]` 零泛型膨胀），关窗或清空即释
@@ -174,7 +174,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     ) {
         translationTask?.cancel()
         dictionaryTask?.cancel()
-        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        autoClose.cancel()
         speechPronouncer.stop()
         translationToken &+= 1
 
@@ -234,7 +234,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         applyWindowLevelAndPin()
         applyWindowTheme(dark: ResultWindowChrome.prefersDarkAppearance)
 
-        isSuppressingAutoClose = true
+        isSuppressingAutoClose = false
         NSApp.activate(ignoringOtherApps: true)
         win.orderFrontRegardless()
         win.makeKeyAndOrderFront(nil)
@@ -242,10 +242,6 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         if trimmed.isEmpty {
             win.makeFirstResponder(sourceTextView)
         }
-        DispatchQueue.mainAfter(0.15) { [weak self] in
-            self?.isSuppressingAutoClose = false
-        }
-
         if !trimmed.isEmpty {
             triggerTranslation()
         }
@@ -277,6 +273,12 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         root.wantsLayer = true
         panel.contentView = root
         self.window = panel
+        // 划词时键盘焦点可能还在别处，单靠窗口失焦收不到第一次切出应用的通知。
+        autoClose.observe(panel) { [weak self] in
+            guard let self else { return false }
+            return !self.isPinned && !self.isSuppressingAutoClose
+                && !LanguagePickerPopover.shared.isShown && !MSnipOptionPopover.shared.isActive
+        }
 
         speechPronouncer.onStateChanged = { [weak self] activeOwner in
             self?.syncSpeakingIndicators(activeOwnerID: activeOwner)
@@ -327,26 +329,10 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        autoClose.cancel()
         isSuppressingAutoClose = false
         ResultWindowChrome.alignTrafficLights(in: window, barHeight: 32, customX: [12])
         if let win = window { ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: true) }
-    }
-
-    func windowDidResignKey(_ notification: Notification) {
-        guard !isPinned, !isSuppressingAutoClose else { return }
-        pendingAutoCloseWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            runOnMain { [weak self] in
-                guard let self, !self.isPinned, !self.isSuppressingAutoClose,
-                      let win = self.window, win.isVisible, !win.isKeyWindow,
-                      !LanguagePickerPopover.shared.isShown,
-                      !MSnipOptionPopover.shared.isShown,
-                      NSApp.keyWindow == nil else { return }
-                self.closeWindow()
-            }
-        }
-        pendingAutoCloseWork = work
-        DispatchQueue.mainAfter(0.08, execute: work)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -354,7 +340,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         speechPronouncer.stopAndRelease()
         translationTask?.cancel(); translationTask = nil
         dictionaryTask?.cancel(); dictionaryTask = nil
-        pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
+        autoClose.stop()
         copyFeedbackWork?.cancel(); copyFeedbackWork = nil
         streamingRelayoutWork?.cancel(); streamingRelayoutWork = nil
         LanguagePickerPopover.shared.closeIfShown()
