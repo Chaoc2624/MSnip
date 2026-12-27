@@ -43,7 +43,7 @@ struct PackLocalizations {
             fail("无法读取 \(englishURL.path)")
         }
         // 用确定的字节顺序分配编号，不能依赖文件枚举、字典顺序或构建机器的界面语言。
-        let keys = english.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        let keys = IndexedStrings.orderedKeys(english)
         let ids = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($0.element, $0.offset) })
         let values = keys.map { key -> String in
             guard let value = english[key], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
