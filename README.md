@@ -347,7 +347,8 @@ bash scripts/bundle.sh --arch x86_64 # cross-compile Intel build (~4–5 MB unpa
 
 ## Feedback & License
 
-- Found a bug or have an idea? [Open an issue](https://github.com/xy-tuoren/MSnip/issues) (attaching **Settings › General › Copy Diagnostics** helps a lot).
+- [Search existing issues](https://github.com/xy-tuoren/MSnip/issues?q=is%3Aissue) or [report a bug, suggest a feature, or ask a question](https://github.com/xy-tuoren/MSnip/issues/new/choose) in English or Chinese.
+- For bugs, use **Settings › General › Settings & Diagnostics › Copy Diagnostics** soon after the problem occurs. Remove personal information and API keys from the report and attachments before posting.
 - Thanks to the [LINUX DO](https://linux.do/) community for feedback and suggestions, and to the native macOS tools that inspired MSnip.
 - **License**: [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`, source-available) — free for personal, research, and noncommercial use; commercial use or redistribution requires written permission.
 

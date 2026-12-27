@@ -347,7 +347,8 @@ bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版（解压约 4–5 
 
 ## 反馈、鸣谢与许可协议
 
-- 遇到问题或有建议欢迎 [提 Issue](https://github.com/xy-tuoren/MSnip/issues)（附上「设置 › 通用 › 复制诊断信息」便于定位）。
+- 可以先[搜索已有 Issue](https://github.com/xy-tuoren/MSnip/issues?q=is%3Aissue)，也可以用中文或英文[反馈问题、提出建议或咨询用法](https://github.com/xy-tuoren/MSnip/issues/new/choose)。
+- 反馈故障时，建议在问题发生后尽快通过「设置 › 通用 › 配置与诊断 › 复制诊断信息」获取报告。提交前请移除报告和附件中的个人信息与密钥。
 - 感谢 [LINUX DO](https://linux.do/) 社区各位佬友的反馈与建议，也感谢 macOS 效率工具生态中众多优秀作品的启发。
 - **许可协议**：采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（SPDX：`PolyForm-Noncommercial-1.0.0`，源码公开）——允许个人、研究与非商业免费使用与保留声明的非商业分享；未经书面授权禁止商用、售卖、换皮分发或集成到付费产品。
 
