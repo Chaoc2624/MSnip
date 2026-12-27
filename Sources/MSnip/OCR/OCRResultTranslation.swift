@@ -630,11 +630,14 @@ extension GeekButton {
         return NSSize(width: resultLabelWidth(title), height: pillHeight)
     }
 
+    private var resultLabelFont: NSFont {
+        .systemFont(ofSize: fontSize, weight: (isPrimaryAccent || isToggledOn || style == .accent) ? .semibold : .medium)
+    }
+
     func resultLabelWidth(_ value: String) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: fontSize, weight: style == .accent ? .semibold : .medium)
-        let tw = (value as NSString).size(withAttributes: [.font: font]).width
+        let tw = (value as NSString).size(withAttributes: [.font: resultLabelFont]).width
         let iconW: CGFloat = customIconDrawer != nil ? 18 + ResultControlSpacing.iconTitle : (symbolName != nil ? fontSize + 3.5 : 0)
-        let hPad: CGFloat = pillHeight <= 20 ? 13 : (pillHeight <= 24 ? 16 : 18)
+        let hPad: CGFloat = usesMonochromePill ? 26 : (pillHeight <= 20 ? 13 : (pillHeight <= 24 ? 16 : 18))
         return ceil(tw + iconW + hPad)
     }
 
@@ -644,7 +647,11 @@ extension GeekButton {
 
         ctx.saveGState()
         let fg: NSColor
-        if style == .accent {
+        if usesMonochromePill {
+            let fill = ResultTheme.inkPrimary.withAlphaComponent(hovered ? 0.84 : 1)
+            ctx.fillRoundedRect(r, radius: r.height / 2, color: fill.cgColor)
+            fg = ResultTheme.canvasBg
+        } else if style == .accent {
             let fill = ResultTheme.accent.withAlphaComponent(hovered ? 0.18 : 0.12)
             ctx.fillRoundedRect(r, radius: cornerR, color: fill.cgColor)
             fg = ResultTheme.secondaryActionInk
@@ -680,7 +687,7 @@ extension GeekButton {
             return
         }
 
-        let font = NSFont.systemFont(ofSize: fontSize, weight: (isPrimaryAccent || isToggledOn || style == .accent) ? .semibold : .medium)
+        let font = resultLabelFont
         let symPt = max(9.5, fontSize - 0.5)
         let symEntry = symbolName.flatMap { GeekTheme.symbolEntry($0, pointSize: symPt, weight: .medium) }
         let iconW = customIconDrawer != nil ? 18 : (symEntry?.pointSize.width ?? 0)

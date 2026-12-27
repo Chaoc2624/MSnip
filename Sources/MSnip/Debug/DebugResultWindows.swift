@@ -59,20 +59,28 @@ extension DebugSettingsSnapshot {
         }
         failures += checkRow(first.banner.subviews, "Selection offer")
         failures += GeekAccessibility.audit(in: first.banner)
-        if !first.toggle.title.contains("Messages") || first.toggle.isPrimaryAccent
+        if !first.toggle.title.contains("Messages") || first.toggle.style != .primary || !first.toggle.isPrimaryAccent
+            || !first.toggle.usesMonochromePill || first.toggle.frame.height < 30 || first.toggle.fontSize < 12
             || first.dismiss.accessibilityLabel() != L("不再提示") || !first.dismiss.title.isEmpty {
-            failures.append("Selection offer needs an app-specific secondary action and a named close icon")
+            failures.append("Selection offer needs a prominent app-specific button and a named close icon")
         }
-        if MSnipL10n.language != .english && first.banner.frame.height > 54 {
+        if MSnipL10n.language != .english && first.banner.frame.height > 70 {
             failures.append("Short Chinese selection prompt no longer fits two lines")
         }
-        if first.banner.frame.intersects(c.resultsScrollView.frame) || rule.enabled
-            || !first.toggle.accessibilityPerformPress() || !rule.enabled {
-            failures.append("Selection offer overlaps results or did not wait for consent")
+        guard let single = c.resultCards.first else { return failures + ["No result card for selection prompt"] }
+        single.layoutCard()
+        if first.banner.superview !== single || !single.bounds.contains(first.banner.frame)
+            || first.banner.frame.intersects(single.scrollView.frame) {
+            failures.append("Selection offer is detached from the result or overlaps its text")
+        }
+        if rule.enabled || !first.toggle.accessibilityPerformPress() || !rule.enabled {
+            failures.append("Selection offer did not wait for consent")
         }
         writePNG(root, named: "\(suffix)-selection-undo", to: dir, background: ResultTheme.canvasBg)
         failures += checkRow(first.banner.subviews, "Selection undo")
-        if first.banner.isHidden || first.banner.frame.height > 32 || first.toggle.title != L("撤销") {
+        if first.banner.isHidden || first.banner.superview !== root || first.banner.frame.height > 32
+            || first.toggle.usesMonochromePill || first.toggle.isPrimaryAccent || first.toggle.title != L("撤销")
+            || single.selectionInset != 0 || first.banner.frame.intersects(c.resultsScrollView.frame) {
             failures.append("Selection confirmation needs a single line with immediate undo")
         }
         if !first.toggle.activate() || rule.enabled { failures.append("Could not undo enhanced selection") }
@@ -102,7 +110,7 @@ extension DebugSettingsSnapshot {
             failures.append("Enabled app needs a working management entry without another offer")
         }
         failures += checkRow(enabled.banner.subviews, "Selection management without icon")
-        if !enabled.toggle.accessibilityPerformPress() || rule.enabled {
+        if enabled.toggle.isPrimaryAccent || !enabled.toggle.accessibilityPerformPress() || rule.enabled {
             failures.append("Could not turn off enhanced selection from footer")
         }
         let longName = "Example Application for Collaborative Document Editing and Review"

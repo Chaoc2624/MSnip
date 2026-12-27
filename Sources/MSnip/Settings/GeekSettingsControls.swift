@@ -16,6 +16,7 @@ final class GeekButton: NSView {
     var isBorderless = false { didSet { needsDisplay = true } }
     var isToggledOn: Bool = false { didSet { needsDisplay = true } }
     var isPrimaryAccent: Bool = false { didSet { needsDisplay = true } }
+    var usesMonochromePill = false { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var pillHeight: CGFloat = 28 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     var fontSize: CGFloat = 12 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     /// 仅结果窗口启用，设置和其他面板保持各自的尺寸。

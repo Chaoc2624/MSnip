@@ -323,7 +323,8 @@ extension TextTranslateWindowController {
         let topH: CGFloat = 32, rowH: CGFloat = 22, botH: CGFloat = 34, cardGap: CGFloat = isDenseParallel ? 5 : 7
         let axH: CGFloat = needsAccessibilityBanner ? (28 + 7) : 0
         let contentW = root.bounds.width - pad * 2
-        let selectionH = selectionControl?.layoutBanner(width: contentW, pad: pad, footer: botH) ?? 0
+        let offerCard = resultCards.count == 1 && selectionControl?.isOffering == true ? resultCards.first : nil
+        let selectionH = selectionControl?.layoutBanner(width: contentW, pad: pad, footer: botH, inside: offerCard) ?? 0
         let chromeH = topH + 1 + rowH + 7 + axH + botH + selectionH
         let srcTextH = TextCardMetrics.measureTextViewHeight(
             sourceTextView,
@@ -503,11 +504,13 @@ extension TextTranslateWindowController {
         //    整片译文区只保留右侧这一条外层主滚动条（落在右侧留白里，不压住卡片右上角按钮）
         let scrollerGutter = pad
         resultsScrollView.scrollerInsets = NSEdgeInsets(top: 2, left: 0, bottom: 2, right: 1)
-        resultsScrollView.frame = NSRect(x: pad, y: bodyBottomY, width: finalContentW + scrollerGutter, height: resAreaH)
+        let inset = offerCard == nil ? 0 : selectionH
+        resultsScrollView.frame = NSRect(x: pad, y: bodyBottomY - inset, width: finalContentW + scrollerGutter, height: resAreaH + inset)
         if resultCards.count == 1, let single = resultCards.first {
             resultsScrollView.hasVerticalScroller = false
-            resultsDocView.frame = NSRect(x: 0, y: 0, width: finalContentW + scrollerGutter, height: resAreaH)
-            single.frame = NSRect(x: 0, y: 0, width: finalContentW, height: resAreaH)
+            resultsDocView.frame = NSRect(x: 0, y: 0, width: finalContentW + scrollerGutter, height: resAreaH + inset)
+            single.frame = NSRect(x: 0, y: 0, width: finalContentW, height: resAreaH + inset)
+            single.selectionInset = inset
             single.layoutCard()
             resultsScrollView.reflectScrolledClipView(resultsScrollView.contentView)
         } else {
@@ -567,7 +570,7 @@ extension TextTranslateWindowController {
         ResultWindowChrome.styleCardLayer(languageGroup, dark: dark, radius: 8)
         ResultWindowChrome.styleCardLayer(engineGroup, dark: dark, radius: 8)
         axBanner.layer?.backgroundColor = ResultTheme.cgColor(ResultTheme.activeSoftFill, dark: dark)
-        if let banner = selectionControl?.banner { ResultWindowChrome.styleCardLayer(banner, dark: dark, radius: 8) }
+        selectionControl?.applyTheme(dark: dark)
         ResultWindowChrome.styleCardLayer(sourceCard, dark: dark)
         dictionaryCard.applyTheme(dark: dark)
         for card in resultCards { card.applyTheme(dark: dark) }

@@ -24,6 +24,7 @@ struct ReleaseTranslationTests {
                 guard all || CommandLine.arguments.contains("--translation") else { exit(0) }
                 try checkConfig()
                 checkSelectionRanges()
+                checkSelectionWindow()
                 checkWebSelection()
                 await checkTerminalSelection()
                 await checkSelectionAppRules()
@@ -36,6 +37,35 @@ struct ReleaseTranslationTests {
             } catch { fail(error.localizedDescription) }
         }
         app.run()
+    }
+
+    /// 没有控件命中接口时，用从前到后排列的窗口信息复现自绘聊天区，测试不读取真实桌面。
+    static func checkSelectionWindow() {
+        let frame = CGRect(x: -900, y: 35, width: 820, height: 620)
+        let point = CGPoint(x: -415, y: 270)
+        func row(_ id: UInt32, _ pid: pid_t, _ rect: CGRect, layer: Int = 0) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid,
+             kCGWindowBounds as String: rect.dictionaryRepresentation,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: 1.0]
+        }
+        let chat = row(10, 42, frame)
+        let overlay = CGRect(x: -490, y: 180, width: 180, height: 140)
+        func target(_ windows: [[String: Any]], at p: CGPoint = point, status: AXError = .notImplemented,
+                    secure: Bool = false) -> CGWindowID? {
+            SelectionAXReader.menuWindowID(at: p, pid: 42, frame: frame, status: status, secure: secure, windows: windows)
+        }
+        guard target([chat]) == 10, target([row(11, 43, .zero), chat]) == 10,
+              target([chat], status: .cannotComplete) == nil, target([chat], status: .noValue) == nil,
+              target([chat], status: .success) == nil, target([chat], secure: true) == nil,
+              target([row(0, 42, frame)]) == nil, target([row(11, 42, frame, layer: 3)]) == nil,
+              target([chat], at: .zero) == nil, target([]) == nil,
+              target([row(11, 43, frame), chat]) == nil,
+              target([row(11, 42, overlay, layer: 3), chat]) == nil,
+              target([row(11, 42, frame.offsetBy(dx: 12, dy: 0))]) == nil,
+              target([row(11, 42, frame), chat]) == nil else {
+            fail("增强划词只可在落点对应唯一的前台焦点窗口时使用拷贝菜单")
+        }
+        print("  ✓ 自绘窗口的落点、遮挡、同应用浮窗与重叠窗口保护")
     }
 
     /// 应用规则与菜单借用只写入独立偏好域和临时剪贴板，不操作真实应用或发送按键。

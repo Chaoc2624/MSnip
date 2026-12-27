@@ -134,7 +134,7 @@ final class SelectionBubbleController: NSObject {
             )
             downProbe = Task {
                 var result = await SelectionAXReader.read(
-                    pid: pid, at: point, preflight: true, trimTrailingLineSpaces: terminal
+                    pid: pid, at: point, preflight: true, trimTrailingLineSpaces: terminal, checkMenuWindow: menuCopy
                 )
                 // 已经拖开或松手时，读到的可能就是这次新选的文字，不能拿来当作旧选区过滤。
                 if case .text = result.rawSelection {
@@ -216,9 +216,10 @@ final class SelectionBubbleController: NSObject {
                         }
                     }
                     guard sourceApp(for: start.pid, allowOptionHeld: allowOpt) != nil else { return }
-                    let current = await SelectionAXReader.read(pid: start.pid, at: point, trimTrailingLineSpaces: terminal)
+                    let current = await SelectionAXReader.read(pid: start.pid, at: point, trimTrailingLineSpaces: terminal,
+                                                               checkMenuWindow: mayUseMenu)
                     guard current.sameWindow(as: prior), !Task.isCancelled else { return }
-                    if !current.permitsMenuCopy { mayUseMenu = false }
+                    if !current.permitsMenuCopy || current.menuWindowID != prior.menuWindowID { mayUseMenu = false }
                     let reading: SelectionReading
                     let isEditable: Bool
                     switch inspection.step(current.rawSelection, differentElement: current.differentElement(from: prior),

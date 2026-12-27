@@ -2119,7 +2119,7 @@
 "%@ · 增强划词已开启" = "%@ · Enhanced Selection On";
 "管理 %@ 的增强划词" = "Manage Enhanced Selection for %@";
 "已为%@开启增强划词" = "Enhanced Selection is on for %@";
-"下次选中文字时，自动显示工具条？" = "Show the selection bar?";
+"选中文字时自动显示工具条" = "Show Selection Bar";
 "在 %@ 中自动显示划词工具条？" = "Show the selection bar automatically in %@?";
 "关闭增强划词" = "Turn Off";
 "仅为%@开启" = "Enable for %@ Only";
