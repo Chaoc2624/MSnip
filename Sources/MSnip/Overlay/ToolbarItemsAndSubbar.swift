@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 import MSnipCore
 
-/// 紧凑单行主工具栏组装扩展（分组工具带 `▾` 二级样式弹出指示，复刻参考图清爽白底工具条布局）
+/// 紧凑单行主工具栏组装扩展（分组工具用右下角标提示二级样式，复刻参考图清爽白底工具条布局）
 extension ToolbarView {
     func rebuildItems() {
         var list: [HitItem] = []
@@ -41,7 +41,7 @@ extension ToolbarView {
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: curShape.sfSymbolName,
-            hasChevron: true,
+            hasOptions: true,
             active: shapeActive,
             tip: L("形状：矩形 (%@) / 椭圆 (⇧%@) / 聚光灯高亮", keyUpper(.rect), keyUpper(.rect)),
             targetTool: shapeActive ? nil : curShape
@@ -53,7 +53,7 @@ extension ToolbarView {
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: brushSym,
-            hasChevron: true,
+            hasOptions: true,
             active: brushActive,
             tip: L("画笔 (%@) / 荧光笔 (⇧%@) / 直线 (4)", keyUpper(.pen), keyUpper(.pen)),
             targetTool: brushActive ? nil : curBrush
@@ -63,7 +63,7 @@ extension ToolbarView {
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: ToolKind.arrow.sfSymbolName,
-            hasChevron: true,
+            hasOptions: true,
             active: arrowActive,
             tip: L("箭头指示 (%@)", keyUpper(.arrow)),
             targetTool: arrowActive ? nil : .arrow
@@ -73,7 +73,7 @@ extension ToolbarView {
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: CanvasAction.text.symbol,
-            hasChevron: true,
+            hasOptions: true,
             active: textActive,
             tip: L("文字标注 (%@ · 拖拽可拉出引导线 · %@ 切胶囊底)", keyUpper(.text), keyUpper(.textCapsule)),
             targetTool: textActive ? nil : .text
@@ -87,7 +87,7 @@ extension ToolbarView {
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: stepSym,
-            hasChevron: false,
+            hasOptions: false,
             active: stepActive,
             tip: L("步骤序号 ①②③ (%@ · 拖拽可拉出箭头)", keyUpper(.step)),
             targetTool: stepActive ? nil : .step
@@ -98,7 +98,7 @@ extension ToolbarView {
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: curRedact.sfSymbolName,
-            hasChevron: true,
+            hasOptions: true,
             active: redactActive,
             tip: L("马赛克 (%@) / 高斯毛玻璃 (⇧%@)", keyUpper(.mosaic), keyUpper(.mosaic)),
             targetTool: redactActive ? nil : curRedact
@@ -108,7 +108,7 @@ extension ToolbarView {
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: "eraser",
-            hasChevron: false,
+            hasOptions: false,
             active: eraserActive,
             tip: L("橡皮擦：点击或涂抹擦除标注 (%@)", keyUpper(.eraser)),
             targetTool: eraserActive ? nil : .eraser
@@ -204,21 +204,22 @@ extension ToolbarView {
         y: CGFloat,
         h: CGFloat,
         symbol: String,
-        hasChevron: Bool,
+        hasOptions: Bool,
         active: Bool,
         tip: String,
         targetTool: ToolKind?
     ) -> HitItem {
+        // 下角标不再单独占一列。五个分组各让出 2 点给序号和橡皮，整排宽度保持不变。
         // 内嵌编辑把两栏放在同一行。略收按钮留白，给折线开关和撤销组留位。
         let compact = isPinEditorMode && !showsPinEditorActions
-        let w: CGFloat = (hasChevron ? 36 : 27) - (compact ? 2 : 0)
+        let w: CGFloat = (hasOptions ? 34 : 32) - (compact ? 2 : 0)
         let rect = CGRect(x: x, y: y, width: w, height: h)
         x += w + (compact ? 1 : 2)
         return HitItem(
             rect: rect,
             tooltip: tip,
             enabled: true,
-            visual: .groupedTool(symbol: symbol, hasChevron: hasChevron, active: active),
+            visual: .groupedTool(symbol: symbol, hasOptions: hasOptions, active: active),
             action: .selectTool(targetTool)
         )
     }

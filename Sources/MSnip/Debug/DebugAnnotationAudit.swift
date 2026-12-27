@@ -147,13 +147,74 @@ extension DebugSettingsPersistenceAudit {
     }
 
     static func auditToolbarSymbols() -> [String] {
-        // 直接用菜单与工具栏的绘制入口，防止自绘符号漏注册或在某个倍率下得到空蒙版。
         for action in [CanvasAction.text, .longShot, .ocr, .translate] {
             let symbol = action.symbol
             guard MSnipUITheme.menuSymbol(symbol)?.isTemplate == true else { return ["Missing menu icon: \(symbol)"] }
-            for scale: CGFloat in [1, 2, 3] {
-                guard GeekTheme.symbolEntry(symbol, pointSize: 14, weight: .medium, scale: scale) != nil else {
-                    return ["Empty toolbar icon: \(symbol) at \(scale)x"]
+        }
+        // 从真实工具栏收集符号，连同记住的同组工具、撤销组和录屏准备栏一起检查。
+        let bar = ToolbarView()
+        bar.canUndo = true
+        bar.showsShelfButton = true
+        var symbols = Set<String>()
+        func collect() {
+            bar.rebuildItems()
+            for item in bar.items {
+                switch item.visual {
+                case .icon(let symbol, _, _, _), .groupedTool(let symbol, _, _): symbols.insert(symbol)
+                default: break
+                }
+            }
+        }
+        collect()
+        let tools = bar.items.compactMap { item -> CGFloat? in
+            guard case .groupedTool = item.visual else { return nil }
+            return item.rect.midX
+        }
+        guard tools.count == 7, zip(tools, tools.dropFirst()).allSatisfy({ (34...36).contains($1 - $0) }) else {
+            return ["Uneven capture tool spacing"]
+        }
+        for tool in [ToolKind.ellipse, .spotlight, .highlighter, .line, .gaussianBlur] {
+            bar.activeTool = tool
+            collect()
+        }
+        bar.isRecordingMode = true
+        collect()
+        bar.recordingSetup = .init(format: .mp4, microphone: true)
+        collect()
+        // 通过实际绘制入口检查矢量路径和系统字形，不用字号或画板尺寸代替可见墨迹。
+        for scale in 1...3 {
+            let pixels = 24 * scale
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32), let data = rep.bitmapData else {
+                return ["Missing toolbar test bitmap"]
+            }
+            rep.size = NSSize(width: 24, height: 24)
+            guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return ["Missing toolbar test context"] }
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = context
+            let bounds = CGRect(origin: .zero, size: rep.size)
+            for symbol in symbols {
+                context.cgContext.clear(bounds)
+                ToolbarView.drawToolbarIcon(symbol, in: bounds, alpha: 1, tint: .black)
+                var minX = pixels, minY = pixels, maxX = -1, maxY = -1
+                var coverage = 0
+                for y in 0..<pixels {
+                    for x in 0..<pixels {
+                        let a = Int(data[y * rep.bytesPerRow + x * 4 + 3])
+                        coverage += a
+                        guard a >= 75 else { continue }
+                        minX = min(minX, x); minY = min(minY, y)
+                        maxX = max(maxX, x); maxY = max(maxY, y)
+                    }
+                }
+                let side = max(maxX - minX, maxY - minY) + 1
+                let ink = coverage / (255 * scale * scale)
+                guard (12 * scale...18 * scale).contains(side), (20...105).contains(ink),
+                      abs(minX + maxX + 1 - pixels) <= 2 * scale,
+                      abs(minY + maxY + 1 - pixels) <= 2 * scale else {
+                    return ["Toolbar icon \(symbol) at \(scale)x: \(side)px, coverage \(ink)"]
                 }
             }
         }
