@@ -158,26 +158,29 @@ struct ReleaseTranslationTests {
         guard await task.value == nil else { fail("已取消的手势不能认领剪贴板") }
         write("newer")
         guard read(down) == nil else { fail("单次路径不能接受连续两次写入") }
-        // 真机普通拖选和双击分别在松手后约 14→25ms、14→21ms 写入。先提供第一笔，
-        // 在第一次等待让出主线程后再写第二笔，避免 CI 负载影响对第一笔的采样。
+        // 仍用独立系统剪贴板核对类型、来源和版本。按轮询间隔推进时钟，
+        // 让 CI 上的调度和剪贴板 IPC 耗时不影响 40ms / 65ms 的边界。
         let lines = "这是七个测试字\n第二行"
         func pair(_ second: String, gap: Int, source: String? = nil, type: String? = nil,
                   current: Bool = true, firstMS: Int = 14, fillDelay: Int = 0) async -> String? {
             let start = board.changeCount
             write(lines)
-            let writer = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(gap))
-                if fillDelay > 0 {
-                    board.clearContents()
-                    try? await Task.sleep(for: .milliseconds(fillDelay))
-                    board.setString(second, forType: .string)
-                } else { write(second, source: source) }
-                if let type { board.setData(Data(), forType: .init(type)) }
-            }
+            var ms = firstMS
+            let clearAt = firstMS + gap
+            let fillAt = clearAt + fillDelay
             let value = await SelectionTextGrabber.repeatedTerminalCopy(on: board, before: start, bundleID: terminal,
-                releasedAt: ProcessInfo.processInfo.systemUptime - Double(firstMS) / 1000) { current }
-            await writer.value
-            guard board.changeCount == start + 2, board.string(forType: .string) == second
+                releasedAt: 0, now: { Double(ms) / 1000 }, pause: { nanoseconds in
+                    let previous = ms
+                    ms += Int(nanoseconds / 1_000_000)
+                    if previous < clearAt && ms >= clearAt { board.clearContents() }
+                    if previous < fillAt && ms >= fillAt {
+                        board.setString(second, forType: .string)
+                        if let source { board.setString(source, forType: .init("org.nspasteboard.source")) }
+                        if let type { board.setData(Data(), forType: .init(type)) }
+                    }
+                }) { current }
+            let expected = ms < clearAt ? lines : (ms < fillAt ? nil : second)
+            guard board.changeCount == start + (ms < clearAt ? 1 : 2), board.string(forType: .string) == expected
             else { fail("被动核对不得改写或恢复剪贴板") }
             return value
         }
@@ -185,6 +188,9 @@ struct ReleaseTranslationTests {
             guard await pair(lines, gap: gap) == lines else { fail("终端松手后同文双写未识别") }
         }
         guard await pair(lines, gap: 17, firstMS: 23, fillDelay: 5) == lines,
+              await pair(lines, gap: 8, firstMS: 40) == nil,
+              await pair(lines, gap: 24, firstMS: 39) == lines,
+              await pair(lines, gap: 26, firstMS: 39) == nil,
               await pair(lines, gap: 8, firstMS: 45) == nil else { fail("只允许已核准首笔的第二次写入跨越 40ms") }
         guard await pair("其他文字", gap: 7) == nil, await pair(lines, gap: 7, source: "another.app") == nil,
               await pair(lines, gap: 7, type: "org.nspasteboard.ConcealedType") == nil,

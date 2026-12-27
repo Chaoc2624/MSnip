@@ -199,11 +199,14 @@ enum SelectionTextGrabber {
     /// 首笔限松手后 40ms。终端第二次清空可能恰好在第 40ms，首笔核准后才等到 65ms。
     /// 漏掉第一份时不能从最后的版本号推断它们相同。两次都要独立核对来源、类型和读取前后的版本。
     static func repeatedTerminalCopy(on board: NSPasteboard, before: Int, bundleID: String?,
-                                     releasedAt: TimeInterval, isCurrent: () -> Bool) async -> String? {
+                                     releasedAt: TimeInterval,
+                                     now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+                                     pause: @MainActor (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) },
+                                     isCurrent: () -> Bool) async -> String? {
         var deadline = releasedAt + 0.040
         var first: (text: String, types: [NSPasteboard.PasteboardType])?
         var seen = before
-        while !Task.isCancelled, !isBusy, ProcessInfo.processInfo.systemUptime < deadline {
+        while !Task.isCancelled, !isBusy, now() < deadline {
             let count = board.changeCount
             if count != seen {
                 guard count == seen &+ 1, isCurrent() else { return nil }
@@ -224,7 +227,7 @@ enum SelectionTextGrabber {
                     return nil
                 }
             }
-            do { try await Task.sleep(nanoseconds: first == nil ? 1_000_000 : 2_000_000) } catch { return nil }
+            do { try await pause(first == nil ? 1_000_000 : 2_000_000) } catch { return nil }
         }
         return nil
     }
