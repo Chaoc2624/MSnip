@@ -12,6 +12,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     var onWindowClosed: (() -> Void)?
     var isWindowVisible: Bool { isSessionActive || (panel?.isVisible ?? false) || settingsDock.isDockVisible }
     var onPermissionChanged: (() -> Void)?
+    var selectionHelp: (() -> String?)?
     var onWillOpenSystemSettings: (() -> Void)?
 
     private var panel: NSPanel?
@@ -275,6 +276,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         let screenOK = await ScreenCapturer.hasScreenCapturePermission()
         guard isSessionActive else { return }
         let axOK = AXIsProcessTrusted()
+        let hint = axOK && !lastAXGranted ? selectionHelp?() : nil
         let changed = (screenOK != lastScreenGranted || axOK != lastAXGranted)
         lastScreenGranted = screenOK
         lastAXGranted = axOK
@@ -287,7 +289,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         }
         if screenOK && axOK {
             closeAll()
-            ToastHUD.show(message: L("✓ 屏幕录制与辅助功能权限均已生效"))
+            ToastHUD.show(message: L("✓ 屏幕录制与辅助功能权限均已生效"), subtitle: hint)
             return
         }
         if (settingsDock.isDockVisible || prefersAccessoryMode) && settingsDock.activePane == .screenRecording && screenOK {
@@ -298,7 +300,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         if (settingsDock.isDockVisible || prefersAccessoryMode) && settingsDock.activePane == .accessibility && axOK {
             if openedSpecificPane {
                 closeAll()
-                ToastHUD.show(message: L("✓ 辅助功能权限已生效"))
+                ToastHUD.show(message: L("✓ 辅助功能权限已生效"), subtitle: hint)
             } else {
                 prefersAccessoryMode = false
                 settingsDock.stopAndHide()

@@ -89,6 +89,7 @@ enum DebugSettingsSnapshot {
                 writePNG(root, named: "\(suffix)-text-translate-light", to: outDir, background: ResultTheme.canvasBg)
                 textTrans.applyWindowTheme(dark: true)
                 writePNG(root, named: "\(suffix)-text-translate-dark", to: outDir, background: ResultTheme.canvasBg)
+                accessibilityFailures += auditSelectionControl(textTrans, to: outDir, suffix: suffix)
                 textTrans.debugPrepareParallelForAudit()
                 textTrans.applyWindowTheme(dark: false)
                 writePNG(root, named: "\(suffix)-text-translate-parallel-light", to: outDir, background: ResultTheme.canvasBg)

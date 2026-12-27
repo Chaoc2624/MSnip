@@ -95,7 +95,7 @@ extension AppController {
         addHotKeyMenuItem(to: menu, title: L("截图翻译"), symbol: GlobalHotKeyAction.translate.symbol, action: #selector(startQuickTranslate), slot: .translate)
         addHotKeyMenuItem(
             to: menu, title: L("划词 / 文本翻译"), symbol: "text.bubble", action: #selector(startTextTranslate), slot: .textTranslate,
-            toolTip: L("在任意应用中选中文字按快捷键直接划词翻译；未选中文字时弹出输入翻译小窗")
+            toolTip: L("划词工具条没出现时，保持选中并点这里翻译。支持增强划词时，小窗会提示开启。未选中时可输入或粘贴文字。")
         )
         addHotKeyMenuItem(
             to: menu, title: L("翻译并原地替换"), symbol: "arrow.left.arrow.right.square", action: #selector(startTranslateReplace), slot: .translateReplace,

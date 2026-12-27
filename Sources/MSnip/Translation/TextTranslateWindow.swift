@@ -13,6 +13,8 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
     var showDictionaryProvider: (() -> Bool)?
     var windowPlacementProvider: (() -> TextTranslateWindowPlacement)?
     var textTranslateHotKeyProvider: (() -> String?)?
+    var canEnableSelection: (() -> Bool)?
+    var selectionControl: SelectionAppControl?
     var historyItemsProvider: (() -> [TextTranslationHistoryItem])?
     var onRecordHistory: ((TextTranslationHistoryItem) -> Void)?
     var onClearHistory: (() -> Void)?
@@ -170,7 +172,8 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         needsAccessibilityHint: Bool = false,
         anchorPoint: NSPoint? = nil,
         initialMode: TranslationTaskMode = .translate,
-        isEditableSelection: Bool = false
+        isEditableSelection: Bool = false,
+        restoredMenuText: Bool = false
     ) {
         translationTask?.cancel()
         dictionaryTask?.cancel()
@@ -195,6 +198,12 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
 
         ensureWindowCreated()
         guard let win = window else { return }
+        resetSelectionControl()
+        if let sourceApp, !sourceApp.isTerminated, !needsAccessibilityHint, canEnableSelection?() == true,
+           let name = sourceApp.localizedName, !name.isEmpty,
+           let rule = SelectionAppRule(sourceApp.bundleIdentifier), rule.enabled || restoredMenuText {
+            selectionControl = SelectionAppControl(owner: self, rule: rule, name: name, icon: sourceApp.icon)
+        }
         if !win.isVisible { userManuallyResized = false }
 
         rebuildResultCards()
@@ -349,6 +358,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
             ResultWindowKind.textTranslate.saveFrame(f)
         }
         sourceApp = nil
+        resetSelectionControl()
         currentDictEntry = nil
         sessionResultCache.removeAll()
         cachedDictSource = nil
@@ -368,6 +378,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
 
     func textDidChange(_ notification: Notification) {
         guard !isApplyingProgrammaticSourceEdit else { return }
+        resetSelectionControl()
         rawSourceBeforeMerge = nil
         if needsAccessibilityBanner && !sourceTextView.string.isEmpty {
             needsAccessibilityBanner = false

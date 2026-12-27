@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 import MSnipCore
 import ServiceManagement
@@ -273,6 +274,15 @@ struct AppConfig: Codable {
         try Self.encodeVal(&c, ToastDurationPolicy.clamped(toastDurationSeconds), .toastDurationSeconds)
         try Self.encodeVal(&c, CaptureHistoryLimitPolicy.clamped(captureHistoryLimit), .captureHistoryLimit)
         try Self.encodeVal(&c, collageOptions, .collageOptions)
+    }
+
+    /// 双击 ⌘C 会读取首击的复制结果，不能证明菜单取词可用。此时和未绑定快捷键一样引导用户从菜单栏取词。
+    var selectionHelp: String {
+        if hotKeysEnabled, let combo = activeCombo(for: .textTranslate),
+           combo != KeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(cmdKey), isDoubleTap: true) {
+            return L("工具条没出现？选中文字后按 %@ 翻译，支持增强划词时会提示开启。", combo.displayString)
+        }
+        return L("工具条没出现？选中文字后，从菜单栏打开「划词 / 文本翻译」。")
     }
 
     func activeCombo(for action: GlobalHotKeyAction) -> KeyCombo? {

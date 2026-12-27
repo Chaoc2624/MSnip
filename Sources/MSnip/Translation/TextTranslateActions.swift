@@ -281,6 +281,7 @@ extension TextTranslateWindowController {
     }
 
     func clearInput() {
+        resetSelectionControl()
         translationTask?.cancel()
         dictionaryTask?.cancel()
         streamingRelayoutWork?.cancel(); streamingRelayoutWork = nil
@@ -548,6 +549,7 @@ extension TextTranslateWindowController {
             return
         }
         guard AXIsProcessTrusted() else {
+            resetSelectionControl()
             needsAccessibilityBanner = true
             relayoutContent(autoAdjustHeight: true)
             ToastHUD.show(message: L("请先授予「辅助功能」权限以支持一键回填"), actionTitle: L("前往授权 ›"), essential: true) { [weak self] in
@@ -626,6 +628,7 @@ extension TextTranslateWindowController {
     private func applyHistoryItem(at index: Int) {
         let items = historyItemsProvider?() ?? []
         guard items.indices.contains(index) else { return }
+        resetSelectionControl()
         let entry = items[index]
 
         translationTask?.cancel()
@@ -745,7 +748,6 @@ extension TextTranslateWindowController {
         copyFeedbackWork?.cancel()
         hintLabel.stringValue = text
         hintLabel.textColor = MSnipUITheme.success
-        relayoutContent(autoAdjustHeight: false)
         let work = DispatchWorkItem { [weak self] in
             runOnMain { [weak self] in
                 guard let self else { return }
@@ -756,6 +758,7 @@ extension TextTranslateWindowController {
             }
         }
         copyFeedbackWork = work
+        relayoutContent(autoAdjustHeight: false)
         DispatchQueue.mainAfter(1.4, execute: work)
     }
 }

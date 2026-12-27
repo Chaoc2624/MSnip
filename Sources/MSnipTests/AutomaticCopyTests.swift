@@ -1,18 +1,57 @@
-import CoreGraphics
 import Foundation
 import MSnipCore
 
-func testTextCursorEvidence() {
-    let beam = CGSize(width: 23, height: 22), hot = CGPoint(x: 12, y: 11)
-    func text(_ w: CGFloat, _ h: CGFloat, _ x: CGFloat, _ y: CGFloat) -> Bool {
-        SelectionGestureFilter.isTextCursor(size: CGSize(width: w, height: h), hotSpot: CGPoint(x: x, y: y), like: beam, beamHotSpot: hot)
+func testSelectionRetries() {
+    typealias Read = SelectionReading
+    let word = Read.text("麦截")
+    check(SelectionBubbleInspection.delaysMS == [40, 120, 245], "三次只读检查都从松手时算起")
+    func steps(_ reads: [Read], terminal: Bool, before: Read = .empty, clicks: Int = 1,
+               menu: Bool = false) -> [SelectionBubbleStep] {
+        var inspection = SelectionBubbleInspection(before: before, clickCount: clicks, canReadTerminalCopy: terminal)
+        var result = [SelectionBubbleStep]()
+        for (delay, read) in zip(SelectionBubbleInspection.delaysMS, reads) {
+            let step = inspection.step(read, differentElement: false, final: delay == SelectionBubbleInspection.delaysMS.last,
+                                       menuCopyAllowed: menu)
+            result.append(step)
+            if step != .retry { break }
+        }
+        return result
     }
-    check(text(23, 22, 12, 11) && text(46, 44, 24, 22) && text(22, 21, 11, 10),
-          "I 形、放大后的 I 形和竖排文字光标都能证明正在选文字")
-    for (w, h, x, y) in [(28, 40, 5, 5), (24, 24, 11, 11), (32, 32, 15, 16), (32, 32, 12, 8), (24, 24, 12, 12),
-                         (24, 24, 12, 11), (24, 24, 12, 13), (30, 24, 15, 12), (24, 28, 12, 14), (16, 16, 8, 8), (0, 0, 0, 0)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
-        check(!text(w, h, x, y), "箭头、十字、抓手和缩放光标不能当作选中文字的证据：\(w)×\(h)")
+    for missing in [Read.empty, .unavailable] {
+        for clicks in 1...3 {
+            let reads = [missing, .unavailable, missing]
+            check(steps(reads, terminal: false, clicks: clicks) == [.retry, .retry, .stop],
+                  "未开启增强划词的应用，拖选、双击或三击都不能替用户复制")
+            check(steps(reads, terminal: true, clicks: clicks) == [.retry, .retry, .readTerminalCopy],
+                  "终端无原生选区时只可接收本次自动复制")
+        }
+        check(steps([missing, word], terminal: true) == [.retry, .show]
+              && steps([missing, .empty, word], terminal: false) == [.retry, .retry, .show]
+              && steps([missing, .unavailable, word], terminal: true) == [.retry, .retry, .show],
+              "第三次检查仍应接收迟到的选区，终端也优先使用原生选区")
+        check(steps([missing, .blocked, word], terminal: true) == [.retry, .stop]
+              && steps([word, missing, missing], terminal: true, before: word) == [.retry, .retry, .stop],
+              "受保护或旧选区消失不能认领自动复制")
     }
+    let missing = [Read.unavailable, .unavailable, .unavailable]
+    for clicks in 1...3 {
+        check(steps(missing, terminal: false, clicks: clicks, menu: true) == [.retry, .retry, .copyFromMenu],
+              "明确允许的应用也要等最后一次确认后才可尝试菜单")
+        check(steps([.unavailable, .unavailable, word], terminal: false, clicks: clicks, menu: true)
+                == [.retry, .retry, .show], "晚到的原生选区优先，不点菜单")
+        check(steps(missing, terminal: false, before: word, clicks: clicks, menu: true).last == .stop,
+              "旧选区消失不复制")
+    }
+    for i in missing.indices {
+        var reads = missing
+        reads[i] = .empty
+        check(steps(reads, terminal: false, menu: true).last == .stop, "明确空选区不能触发拷贝")
+        reads[i] = .blocked
+        check(steps(reads, terminal: false, menu: true).last == .stop, "保护优先于用户开启的增强划词")
+    }
+    check(steps(missing, terminal: false, before: .blocked, menu: true) == [.stop]
+          && steps([word, .unavailable, .unavailable], terminal: false, before: word, menu: true).last == .stop,
+          "按下时已受保护或读到的旧选区随后消失都不能复制")
 }
 
 func testAutomaticCopyPolicy() {

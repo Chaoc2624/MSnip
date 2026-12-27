@@ -768,9 +768,11 @@ private func testAsyncEditorClipboardProjectionStateMachine(sampleImage: CGImage
         drv.fireNextTimer() // 220ms 计时器触发，进入飞行中的回落复核探测
         check(drv.pendingProbes.count == 1, "220ms 回落计时器触发后应进入异步复核阶段")
         check(mgr.beginTransientPasteboardBorrow(), "借用剪贴板应识别当前归属权")
-        mgr.endTransientPasteboardBorrow(restoreOwnedProjection: true)
+        check(mgr.endTransientPasteboardBorrow(restoreOwnedProjection: true), "借用结束须确认已恢复截图投影")
         drv.fireNextTimer() // 归还后重新调度的 220ms 回落计时器
         drv.resolveLatestProbe(.indeterminate)
         check(mgr.currentProjectionMode == .imageOnly, "剪贴板借用结束后应恢复未完成的路径回落并回到纯净图像")
+        check(mgr.beginTransientPasteboardBorrow() && !mgr.endTransientPasteboardBorrow(restoreOwnedProjection: false),
+              "未重挂投影时不能报告还原成功")
     }
 }

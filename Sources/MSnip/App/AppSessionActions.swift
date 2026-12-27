@@ -46,6 +46,7 @@ extension AppController {
         c.onFontSizeChanged = { [weak self] sz in self?.textTranslateFontSize = sz }
         c.showDictionaryProvider = { [weak self] in self?.config.textTranslateShowDictionary ?? true }
         c.windowPlacementProvider = { [weak self] in self?.config.textTranslatePlacement ?? .followCursor }
+        c.canEnableSelection = { [weak self] in self?.config.selectionBubbleEnabled == true && AXIsProcessTrusted() }
         c.textTranslateHotKeyProvider = { [weak self] in
             guard let self, self.config.hotKeysEnabled else { return nil }
             return self.config.activeCombo(for: .textTranslate)?.displayString
@@ -99,21 +100,30 @@ extension AppController {
         selectionBubbleController.onDisableBubble = { [weak self] in
             guard let self else { return }
             self.config.selectionBubbleEnabled = false; self.config.save()
-            self.selectionBubbleController.syncEnabled(false); self.settingsSlot.loaded?.refreshOCRAndLatexUI()
+            self.syncSelectionBubble(); self.settingsSlot.loaded?.refreshOCRAndLatexUI()
             let keyHint = self.config.hotKeysEnabled ? self.config.activeCombo(for: .textTranslate)?.displayString : nil
             let msg = keyHint.map { L("已关闭划词工具条 · 仍可按 %@ 划词翻译", $0) } ?? L("已关闭划词工具条")
             ToastHUD.show(message: msg, actionTitle: L("设置 ›")) { [weak self] in self?.translationSettings.show(tab: .ocrAndLatex) }
         }
+        syncSelectionBubble()
+    }
+
+    func syncSelectionBubble() {
         selectionBubbleController.syncEnabled(config.selectionBubbleEnabled)
+        textTranslateSlot.loaded?.refreshSelectionAvailability()
     }
 
     func makePermissionGuide() -> PermissionGuideController {
         let g = PermissionGuideController()
+        g.selectionHelp = { [weak self] in
+            guard let self, self.config.selectionBubbleEnabled else { return nil }
+            return self.config.selectionHelp
+        }
         g.onWillOpenSystemSettings = { [weak self] in self?.settingsSlot.loaded?.autoClose.keepOpenForExternalAction() }
         g.onPermissionChanged = { [weak self] in
             guard let self else { return }
             self.hotKeyManager.apply(config: self.config)
-            self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
+            self.syncSelectionBubble()
             self.rebuildMenu()
             self.settingsSlot.loaded?.refreshPermissionsRows()
             self.settingsSlot.loaded?.refreshOCRAndLatexUI()
@@ -176,7 +186,7 @@ extension AppController {
                 self.shelfController.refreshIfVisible()
             }
             self.collageSlot.loaded?.options = self.config.collageOptions
-            self.selectionBubbleController.syncEnabled(self.config.selectionBubbleEnabled)
+            self.syncSelectionBubble()
             self.hotKeyManager.apply(config: self.config)
             self.rebuildMenu()
             self.settingsSlot.loaded?.refreshTextTranslateHotKeyBadge()
@@ -475,10 +485,11 @@ extension AppController {
                 sourceApp: grab.sourceApp,
                 needsAccessibilityHint: grab.needsAccessibilityHint,
                 anchorPoint: anchorPoint,
-                isEditableSelection: grab.isEditableSelection
+                isEditableSelection: grab.isEditableSelection,
+                restoredMenuText: grab.restoredMenuText
             )
             if grab.copyBlocked {
-                ToastHUD.show(message: L("读不到选中的文字"), subtitle: L("远程桌面或虚拟机里请先复制，再粘贴到翻译小窗"))
+                ToastHUD.show(message: L("读不到选中的文字"), subtitle: L("请手动复制到翻译小窗，图片或扫描件可用截图翻译"))
             }
         }
     }

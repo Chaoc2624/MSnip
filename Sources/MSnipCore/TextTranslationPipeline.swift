@@ -538,16 +538,8 @@ public enum SelectionGestureFilter {
         case keyOnly
     }
 
-    /// 文字类 AX 角色：鼠标或焦点落在这些元素上，说明目标在本机确实是能选中的文字
+    /// 主动取词或回填时，用键盘焦点的 AX 角色判断能否合成按键
     private static let textElementRoles: Set<String> = "AXTextArea AXTextField AXStaticText".wordSet
-
-    /// 不参与无损复制兜底的纯文件管理/画布/系统控制类应用（仍保留纯 AX 划词，杜绝拖文件或画布误触 `⌘C`）
-    private static let clipboardFallbackExcludedBundleIDs: Set<String> = """
-    com.apple.finder com.apple.systempreferences com.apple.dock com.apple.launchpad.launcher \
-    com.apple.exposelauncher com.figma.desktop com.bohemiancoding.sketch3 com.adobe.photoshop \
-    com.adobe.illustrator com.adobe.aftereffects com.adobe.premierepro com.apple.finalcut \
-    com.apple.logic10 org.blenderfoundation.blender com.pixelmatorteam.pixelmator.x
-    """.wordSet
 
     public static func isIgnoredChromeRole(_ role: String?) -> Bool {
         guard let role, !role.isEmpty else { return false }
@@ -557,15 +549,6 @@ public enum SelectionGestureFilter {
     /// 终端与代码编辑器内置终端在运行 TUI（如 Claude Code / tmux / vim）时需按住 `⌥` 拖选，允许仅按 `⌥` 触发划词
     public static func allowsOptionSelectionDrag(forBundleID bundleID: String?) -> Bool {
         ClipboardTerminalAdapter.isTerminalBundleID(bundleID) || ClipboardTerminalAdapter.isEditorBundleID(bundleID)
-    }
-
-    /// 判定 AX 返回 `.unavailable` 时是否允许启用悬浮译标的剪贴板兜底（排除敏感应用、访达与画布类应用）
-    public static func allowsClipboardBubbleFallback(forBundleID bundleID: String?) -> Bool {
-        guard let raw = bundleID?.trimmed, !raw.isEmpty else { return false }
-        let lower = raw.lowercased()
-        if TextTranslationPipeline.isSensitiveBundleID(lower) { return false }
-        if clipboardFallbackExcludedBundleIDs.contains(lower) { return false }
-        return true
     }
 
     public static func isTextElementRole(_ role: String?) -> Bool {

@@ -27,6 +27,7 @@ enum SelectionAXReader {
         var element: Identity?
         var isEditable = false
         var trimTrailingLineSpaces = false
+        var permitsMenuCopy = false
 
         func sameWindow(as other: Probe) -> Bool {
             if let window, let previous = other.window, window != previous { return false }
@@ -40,11 +41,16 @@ enum SelectionAXReader {
     }
 
     enum MenuItemProbe {
-        case enabled(AXUIElement), disabled, unavailable
+        case enabled(AXUIElement, verified: Bool), disabled, unavailable
 
         var item: AXUIElement? {
-            if case .enabled(let item) = self { return item }
+            if case .enabled(let item, _) = self { return item }
             return nil
+        }
+
+        var verified: Bool {
+            if case .enabled(_, true) = self { return true }
+            return false
         }
 
         var availability: SelectionGestureFilter.MenuCommandAvailability {
@@ -105,6 +111,9 @@ enum SelectionAXReader {
         _ = attribute(kAXRoleAttribute, of: app)
         let hit = point.flatMap { element(in: app, at: $0) }
         let focused = focusedElement(in: app, pid: pid)
+        // 有些自绘正文没有焦点元素，但仍有可辨认的窗口和标准菜单。
+        probe.permitsMenuCopy = point == nil ? (focused != nil || focusedWindow(of: app) != nil)
+                                             : (hit != nil && probe.window != nil)
 
         // 命中的字块、承载选区的文档、焦点输入框可能是不同节点。先检查两条父链的密码保护，再取任何文字。
         // GPU/Metal 终端（如 Ghostty）对 hit 节点的批量查询可能超时或不支持，此时应跳出当前链继续检查 focused，而非直接放弃。
@@ -119,14 +128,18 @@ enum SelectionAXReader {
                 guard !Task.isCancelled else { return blocked }
                 guard let node = current, !candidates.contains(where: { CFEqual($0.element, node) }) else { break }
                 AXUIElementSetMessagingTimeout(node, timeout)
-                guard let attrs = attributes(ancestryAttributes, of: node) else { break }
+                guard let attrs = attributes(ancestryAttributes, of: node) else {
+                    probe.permitsMenuCopy = false
+                    break
+                }
                 let role = attrs[0] as? String ?? ""
+                if role.isEmpty || role == kAXCellRole { probe.permitsMenuCopy = false }
                 if role == kAXSecureTextFieldSubrole || attrs[1] as? String == kAXSecureTextFieldSubrole
                     || (attrs[3] as? NSNumber)?.boolValue == true { return blocked }
                 let chrome = (isHitLeaf && hit != nil && CFEqual(node, hit!) && SelectionGestureFilter.isIgnoredChromeRole(role))
                     || (point != nil && (role == kAXScrollBarRole || role == kAXSplitterRole || role == kAXSliderRole))
                 if chrome {
-                    // 按下命中滚动条/标签栏等控件立即拦截；正文起拖松手略微越界时仍检查焦点正文 AX 选区，但禁止剪贴板兜底。
+                    // 正文起拖松手略微越界时仍检查焦点正文选区，但不能认领终端自动复制。
                     if preflight || !isHitLeaf { return blocked }
                     candidates.removeAll()
                     hitChrome = true
@@ -195,28 +208,34 @@ enum SelectionAXReader {
         return CGRect(origin: origin, size: size)
     }
 
-    static func isTerminal(pid: pid_t, bundleID: String?) async -> Bool {
-        ClipboardTerminalAdapter.isTerminalBundleID(bundleID)
-            || (ClipboardTerminalAdapter.isEditorBundleID(bundleID)
-                && EditorTerminalFocusDetector.detectFocusedTarget(pid: pid) == .terminal)
+    static func editorFocus(pid: pid_t, bundleID: String?) async -> EditorFocusClassification {
+        guard ClipboardTerminalAdapter.isEditorBundleID(bundleID) else { return .indeterminate }
+        return EditorTerminalFocusDetector.detectFocusedTarget(pid: pid)
     }
 
-    /// 非激活浮层不会改变 frontmostApplication。复制前还要从系统检查实际命中和焦点的归属。
-    static func recheckBeforeCopy(pid: pid_t, at point: CGPoint, probe: Probe) async -> SelectionReading {
+    /// 非激活浮层不会改变 frontmostApplication。接受终端写入或点菜单前复核命中和焦点的归属。
+    static func recheckSelection(pid: pid_t, at point: CGPoint, probe: Probe, forMenu: Bool = false) async -> SelectionReading {
         guard !Task.isCancelled, AXIsProcessTrusted() else { return .blocked }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, timeout)
         var hit: AXUIElement?
         AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit)
         let focus = asElement(attribute(kAXFocusedUIElementAttribute, of: system))
-        guard hit != nil || focus != nil else { return .blocked }
+        guard hit != nil || (!forMenu && focus != nil) else { return .blocked }
         for case let element? in [hit, focus] {
             var owner: pid_t = 0
             guard AXUIElementGetPid(element, &owner) == .success, owner == pid else { return .blocked }
+            // 同一进程的非激活浮窗也可能盖在正文上。菜单命令只作用于焦点窗口。
+            if forMenu {
+                AXUIElementSetMessagingTimeout(element, timeout)
+                if let window = asElement(attribute(kAXWindowAttribute, of: element)),
+                   Identity(window) != probe.window { return .blocked }
+            }
         }
-        // 菜单枚举与等待修饰键松开期间可能切换了同一应用的窗口或焦点。
+        // 等待期间可能切换了同一应用的窗口或焦点。
         let current = await read(pid: pid, at: point, trimTrailingLineSpaces: probe.trimTrailingLineSpaces)
         guard current.sameWindow(as: probe), probe.window == nil || current.window != nil else { return .blocked }
+        if forMenu && !current.permitsMenuCopy { return .blocked }
         return current.selection
     }
 
@@ -232,14 +251,6 @@ enum SelectionAXReader {
         if !isInput(role), (attribute("AXEditable", of: element) as? NSNumber)?.boolValue == true { return true }
         var settable: DarwinBoolean = false
         return AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success && settable.boolValue
-    }
-
-    /// 鼠标位置下元素的 AX 角色（判断目标是不是本机的文字元素；远程桌面、虚拟机画面在本机只是像素，没有文字元素）
-    static func elementRole(pid: pid_t, at point: CGPoint) -> String? {
-        guard pid > 0, AXIsProcessTrusted() else { return nil }
-        guard let element = element(in: application(pid), at: point) else { return nil }
-        AXUIElementSetMessagingTimeout(element, timeout)
-        return attribute(kAXRoleAttribute, of: element) as? String
     }
 
     /// 键盘焦点所在元素的 AX 角色（快捷键取词与回填时按焦点判断，而不是鼠标位置）
@@ -276,10 +287,11 @@ enum SelectionAXReader {
                 guard let attrs = attributes(menuItemShortcutAttributes, of: item) else { continue }
                 guard let cmdChar = attrs[0] as? String, cmdChar.uppercased() == commandKey.uppercased() else { continue }
                 // 0 (kAXMenuItemModifierNone) 表示只按 ⌘；排除 ⇧⌘ / ⌥⌘ / ⌃⌘ 组合（如「粘贴并匹配样式」）与不带 ⌘ 的项
-                let mods = (attrs[1] as? NSNumber)?.uint32Value ?? 0
-                guard mods == 0 else { continue }
-                let enabled = (attrs[2] as? NSNumber)?.boolValue ?? true
-                return enabled ? .enabled(item) : .disabled
+                let mods = (attrs[1] as? NSNumber)?.uint32Value
+                guard mods == nil || mods == 0 else { continue }
+                let enabled = (attrs[2] as? NSNumber)?.boolValue
+                // 主动调用仍兼容属性不全的菜单。自动划词必须确认只有 ⌘ 修饰键且菜单可用。
+                return enabled == false ? .disabled : .enabled(item, verified: mods == 0 && enabled == true)
             }
         }
         return .unavailable
@@ -299,7 +311,8 @@ enum SelectionAXReader {
             return nonblank(trimTrailingLineSpaces ? SelectionGestureFilter.trimmingTrailingLineSpaces(in: raw) : raw)
         }
         // 选中文字、范围和网页 marker 一次读取，减少跨进程往返。部分应用只支持单项查询。
-        let selectionAttributes = ["AXSelectedTextMarkerRange", kAXSelectedTextAttribute, kAXSelectedTextRangeAttribute] as CFArray
+        let selectionAttributes = ["AXSelectedTextMarkerRange", kAXSelectedTextAttribute,
+                                   kAXSelectedTextRangeAttribute, kAXSelectedTextRangesAttribute] as CFArray
         let batch = attributes(selectionAttributes, of: node)
         func read(_ index: Int, _ name: String) -> CFTypeRef? {
             guard let batch else { return attribute(name, of: node) }
@@ -316,19 +329,22 @@ enum SelectionAXReader {
         }
         let selected = read(1, kAXSelectedTextAttribute) as? String
         var text = clean(selected)
-        var range = CFRange()
-        guard let value = read(2, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID(),
-              AXValueGetValue(value as! AXValue, .cfRange, &range), range.location >= 0 else {
+        guard let (value, span) = selectedRange(read(2, kAXSelectedTextRangeAttribute),
+                                               ranges: read(3, kAXSelectedTextRangesAttribute)) else {
             if let text { return .text(text) }
             return .unavailable
         }
-        if range.length <= 0 {
+        if span.length == 0 {
             if let text { return .text(text) }
             return selected == "" && (role == kAXTextAreaRole || role == kAXTextFieldRole) ? .empty : .unavailable
         }
 
-        let span = NSRange(location: range.location, length: range.length)
         if text == nil { text = clean(parameterized(kAXStringForRangeParameterizedAttribute, value, of: node) as? String) }
+        // 部分富文本控件只提供带样式的选文。优先按范围读取，避免取整个文档。
+        if text == nil, let rich = parameterized(kAXAttributedStringForRangeParameterizedAttribute, value, of: node)
+            as? NSAttributedString, rich.length == span.length {
+            text = clean(rich.string)
+        }
         // 仅在有非空选区的原生文本框中才允许取全文并按 UTF-16 范围截取。
         if text == nil, SelectionGestureFilter.isTextElementRole(role),
            let full = attribute(kAXValueAttribute, of: node) as? String {
@@ -337,6 +353,24 @@ enum SelectionAXReader {
         guard let text else { return .unavailable }
         let rect = needBounds ? bounds(for: value, attribute: kAXBoundsForRangeParameterizedAttribute, of: node) : nil
         return .text(text, range: span, bounds: rect)
+    }
+
+    /// 只有单一连续选区才按范围取词。明确的空选区优先，不能拼接多光标的几段文字。
+    static func selectedRange(_ single: CFTypeRef?, ranges: @autoclosure () -> CFTypeRef?) -> (AXValue, NSRange)? {
+        let raw: CFTypeRef
+        if let single, CFGetTypeID(single) != CFNullGetTypeID() {
+            raw = single
+        } else {
+            guard let list = ranges() as? [AnyObject], list.count == 1 else { return nil }
+            raw = list[0]
+        }
+        guard CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+        let value = raw as! AXValue
+        var range = CFRange()
+        guard AXValueGetValue(value, .cfRange, &range), range.location >= 0,
+              range.location != NSNotFound, range.length >= 0,
+              range.length <= Int.max - range.location else { return nil }
+        return (value, NSRange(location: range.location, length: range.length))
     }
 
     private static func bounds(for range: CFTypeRef, attribute: String, of node: AXUIElement) -> CGRect? {

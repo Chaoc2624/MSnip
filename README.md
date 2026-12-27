@@ -279,7 +279,9 @@ Browser-downloaded builds are not Apple-notarized yet, so macOS adds a quarantin
 
 1. Enable MSnip in **System Settings › Privacy & Security › Accessibility**, then turn on **Show action bar on text selection** in **Settings › OCR & Translate**.
 2. Drag across text or double-click a word, then release (if only **Open Link** or **Open Path** is enabled, the bar appears only for matching selections).
-3. Some apps do not expose selections to Accessibility (password fields are always skipped). Press `⌥X` to open the translation window and paste manually, or `⌥D` for images and scans. While the bar is visible, press `Control` twice for keyboard navigation.
+3. Some apps don’t share selected text through Accessibility. Keep the text selected and press `⌥X` or choose **Translate Text / Selection** in the menu bar. If MSnip gets ordinary text through the app’s Copy menu and restores your clipboard, it asks once for that app. Check the app name before enabling, or click **×** to skip. You can undo immediately or change your choice later using **Enhanced Selection** at the bottom left of the translation window.
+4. By default, the bar only reads the selection. Enhanced Selection can temporarily use Copy when that app doesn’t share the selection. It may also copy images or tables, and clipboard managers may keep a history entry. Terminals with copy-on-select can still supply text directly. Password fields are always skipped.
+5. If that doesn’t work, paste the text manually or use `⌥D` for images and scans. While the bar is visible, press `Control` twice for keyboard navigation.
 
 </details>
 
