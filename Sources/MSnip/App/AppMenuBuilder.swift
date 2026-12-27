@@ -339,6 +339,7 @@ extension AppController {
 
     func makeHistoryPreviewController() -> HistoryPreviewController {
         let c = HistoryPreviewController()
+        c.annotationSettings = annotationSettings
         c.shelf = shelfController
         c.onPinImage = { [weak self] img, scale in
             guard let self, let scr = MSnipUITheme.activeScreen else { return }

@@ -228,6 +228,11 @@ brew install --cask xy-tuoren/msnip/msnip
 | [录屏](https://msnip.online/guides/mac-gif-screen-recorder/) | `⌥R` 录制 GIF 或 MP4，可边录边画，录完再裁剪。MP4 可同时录制系统声音和麦克风。 |
 | [粘贴](https://msnip.online/guides/claude-code-paste-image/) | `⌘V` 在聊天窗口贴图片，在访达贴文件。在终端使用 Claude Code 或 Codex 时，贴出的是 PNG 路径。 |
 
+**标注技巧**
+
+- 在直线或箭头的样式栏打开折线模式。单击确定起点，继续单击加拐点，双击或按 `↩` 完成。`⌘Z` 或 `Delete` 退一个点，`Esc` 取消整条草稿。直接拖动仍可画单段。
+- 截图、贴图和图片编辑共用颜色和样式，线宽、字号、打码大小分别记忆。重新截图时可以直接调整选区。
+
 <a id="安装"></a>
 ## 直接下载与系统权限
 

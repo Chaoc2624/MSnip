@@ -277,8 +277,8 @@ enum DebugSettingsSnapshot {
 
             let sub = ToolbarSubbarView()
             sub.appearance = app
-            for tool in [ToolKind.rect, .text, .mosaic, .eraser] {
-                sub.activeTool = tool
+            for tool in [ToolKind.rect, .text, .mosaic, .eraser, .arrow, .line] {
+                sub.syncStyle(AnnotationStyle(polyline: tool == .line), tool: tool)
                 writePNG(sub, named: "\(suffix)-bar-subbar-\(tool)\(modeSuffix)", to: dir, background: bg)
             }
 
@@ -519,7 +519,7 @@ enum DebugSettingsSnapshot {
         view.subviews + view.subviews.flatMap { allSubviews(of: $0) }
     }
 
-    private static func sampleImage(width: Int, height: Int) -> CGImage? {
+    static func sampleImage(width: Int, height: Int) -> CGImage? {
         guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(CGColor(red: 0.35, green: 0.55, blue: 0.85, alpha: 1))

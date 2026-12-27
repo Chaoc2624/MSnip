@@ -90,6 +90,14 @@ extension OverlayView {
             invalidateMagnifierMove(from: prevPt, to: p)
             return
         }
+        if polyline.isActive {
+            hoveredObjectIndex = nil
+            hoveredAnnotationHandle = nil
+            previewPolyline(at: p, shift: NSEvent.modifierFlags.contains(.shift))
+            applyCursor(.crosshair)
+            invalidateMagnifierMove(from: prevPt, to: p)
+            return
+        }
         if let sel = selection {
             let cmdHeld = NSEvent.modifierFlags.contains(.command)
             if !isRecordingMode, let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
@@ -158,13 +166,14 @@ extension OverlayView {
         if eyedropperActive || (selection != nil && event.modifierFlags.contains(.option)) {
             doubleClickCopyGuard.reset()
             if let sample = samplePixelAtCursor() {
-                customPickedColor = sample.color
                 eyedropperActive = false
-                if let selIdx = selectedObjectIndex {
-                    doc.modifyWithHistory(at: selIdx) { $0.style.color = sample.color }
-                }
-                needsDisplay = true
+                applyStyleAction(.selectColor(sample.color))
             }
+            return
+        }
+
+        if polyline.isActive {
+            clickPolyline(at: p, event: event)
             return
         }
 
@@ -444,6 +453,7 @@ extension OverlayView {
                 beginTextEditing(at: boxOrigin, tail: tail)
                 return
             }
+            if beginPolylineIfNeeded(tool: tool, start: start) { return }
             if let draft = draftAnnotation, !draft.isTrivial {
                 doubleClickCopyGuard.reset()
                 doc.append(draft)
@@ -529,15 +539,11 @@ extension OverlayView {
         let initialText: String
         let origin: CGPoint
         let resolvedTail: CGPoint?
-        if let idx = existingIndex, case .text(let o, let s, _, let existingTail) = doc.objects[idx].payload {
+        if let idx = existingIndex, doc.objects.indices.contains(idx), case .text(let o, let s, _, let existingTail) = doc.objects[idx].payload {
             origin = o
             initialText = s
             resolvedTail = existingTail
-            let existingStyle = doc.objects[idx].style
-            style.fontSize = existingStyle.fontSize
-            style.color = existingStyle.color
-            style.textCapsule = existingStyle.textCapsule
-            toolbar.textCapsule = style.textCapsule
+            selectedObjectIndex = idx
         } else {
             origin = point
             initialText = ""
@@ -588,7 +594,7 @@ extension OverlayView {
 
     func commitTextEditing() {
         guard let field = textField, let origin = editingTextOrigin else { return }
-        let content = field.stringValue.trimmed
+        let content = field.stringValue
         let existing = editingExistingIndex
         let tail = editingTextTail
         field.removeFromSuperview()
@@ -599,33 +605,7 @@ extension OverlayView {
         editingExistingIndex = nil
         window?.makeFirstResponder(self)
 
-        if !content.isEmpty {
-            let measured = AnnotationRenderer.measureText(
-                content,
-                fontSize: style.fontSize,
-                capsule: style.textCapsule
-            )
-            if let idx = existing {
-                doc.modifyWithHistory(at: idx) { obj in
-                    obj.style.color = style.color
-                    obj.style.fontSize = style.fontSize
-                    obj.style.textCapsule = style.textCapsule
-                    obj.payload = .text(origin: origin, content: content, measuredSize: measured, tail: tail)
-                }
-                selectedObjectIndex = idx
-            } else {
-                let item = Annotation(
-                    payload: .text(origin: origin, content: content, measuredSize: measured, tail: tail),
-                    style: style
-                )
-                doc.append(item)
-                selectedObjectIndex = doc.objects.count - 1
-            }
-        } else if let idx = existing {
-            doc.remove(at: idx)
-            selectedObjectIndex = nil
-        }
-        updateToolbarLayout()
+        selectedObjectIndex = doc.commitText(content, at: origin, tail: tail, style: style, replacing: existing)
         syncShortcutTipsView()
         needsDisplay = true
     }
@@ -638,12 +618,7 @@ extension OverlayView {
         editingTextTail = nil
         editingTextOuterBox = .zero
         editingExistingIndex = nil
-        if let idx = existing, doc.objects.indices.contains(idx) {
-            let st = doc.objects[idx].style
-            style.fontSize = st.fontSize; style.color = st.color; style.textCapsule = st.textCapsule
-            toolbar.textCapsule = st.textCapsule; subbar.textCapsule = st.textCapsule
-            updateToolbarLayout()
-        }
+        selectedObjectIndex = existing
         window?.makeFirstResponder(self)
         syncShortcutTipsView()
         needsDisplay = true

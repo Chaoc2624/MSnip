@@ -10,8 +10,9 @@ final class ToolbarView: NSView, SurfaceRefreshable {
         case toggleTextCapsule
         case selectArrowStyle(ArrowStyle)
         case toggleDashed
+        case togglePolyline
         case selectShapeStyle(ShapeStyle)
-        case selectColor(Int)
+        case selectColor(RGBAColor)
         case toggleEyedropper
         case selectStroke(CGFloat)
         case undo
@@ -62,25 +63,15 @@ final class ToolbarView: NSView, SurfaceRefreshable {
 
     var activeTool: ToolKind? {
         didSet {
-            if let t = activeTool { rememberGroupChoice(t) }
+            if let t = activeTool { tools.remember(t) }
             if oldValue != activeTool { markItemsDirty() }
         }
     }
-    var lastShapeTool: ToolKind = .rect
-    var lastBrushTool: ToolKind = .pen
-    var lastRedactTool: ToolKind = .mosaic
-
-    var textCapsule: Bool = false { didSet { if oldValue != textCapsule { markItemsDirty() } } }
+    var tools = AnnotationToolChoices() { didSet { if oldValue != tools { markItemsDirty() } } }
     var inPlaceTranslateActive: Bool = false { didSet { if oldValue != inPlaceTranslateActive { markItemsDirty() } } }
     var ocrPresentation: OCRDefaultPresentation = .silentCopy { didSet { if oldValue != ocrPresentation { markItemsDirty() } } }
     var translateAutoOpenDualPane: Bool = false { didSet { if oldValue != translateAutoOpenDualPane { markItemsDirty() } } }
     var nextStepNumber: Int = 1 { didSet { if oldValue != nextStepNumber { markItemsDirty() } } }
-    var colorIndex: Int = 0 { didSet { if oldValue != colorIndex { markItemsDirty() } } }
-    var customColor: RGBAColor? { didSet { if oldValue != customColor { markItemsDirty() } } }
-    var eyedropperActive: Bool = false { didSet { if oldValue != eyedropperActive { markItemsDirty() } } }
-    var lineWidth: CGFloat = 3.0 { didSet { if oldValue != lineWidth { markItemsDirty() } } }
-    var cornerRadiusPt: CGFloat = 0 { didSet { if oldValue != cornerRadiusPt { markItemsDirty() } } }
-    var backdropStyle: BackdropStyle = .none { didSet { if oldValue != backdropStyle { markItemsDirty() } } }
     var canUndo: Bool = false { didSet { if oldValue != canUndo { markItemsDirty() } } }
     var canRedo: Bool = false { didSet { if oldValue != canRedo { markItemsDirty() } } }
     /// 最左端撤销 / 重做（含分隔线）当前占的宽度；收起时为 0。放置方据此让其余按钮在它们出现或收起时保持原位
@@ -140,15 +131,6 @@ final class ToolbarView: NSView, SurfaceRefreshable {
     required convenience init?(coder: NSCoder) { fatalError() }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    private func rememberGroupChoice(_ tool: ToolKind) {
-        switch tool {
-        case .rect, .ellipse, .spotlight: lastShapeTool = tool
-        case .pen, .highlighter, .line: lastBrushTool = tool
-        case .mosaic, .gaussianBlur: lastRedactTool = tool
-        default: break
-        }
-    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -333,7 +315,7 @@ final class ToolbarView: NSView, SurfaceRefreshable {
             drawToolbarIcon(symbol, in: r, alpha: item.enabled ? 0.96 : 0.30, tint: hov && item.enabled ? (hoverTint ?? tint) : tint)
         case .groupedTool(let symbol, let hasChevron, let active):
             drawButtonBg(ctx: ctx, rect: r, active: active, hovered: hov)
-            let iconRect = hasChevron ? CGRect(x: r.minX + 4, y: r.minY, width: 19, height: r.height) : r
+            let iconRect = hasChevron ? CGRect(x: r.midX - 14, y: r.minY, width: 19, height: r.height) : r
             drawToolbarIcon(symbol, in: iconRect, alpha: 0.96, tint: active ? accentBlue : inkDark)
             if hasChevron { drawSmallChevron(ctx: ctx, x: r.maxX - 8.0, centerY: r.midY + 0.5, active: active) }
         case .saveChevron:

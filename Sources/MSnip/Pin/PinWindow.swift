@@ -29,6 +29,7 @@ final class PinWindow: NSPanel {
     var isClickThrough: Bool = false
 
     var annotationDoc = AnnotationDocument()
+    var annotationSettings: AnnotationSettings?
     var editorCanvas: PinAnnotationCanvasView?
     var cropOverlay: PinCropOverlayView?
     var toolbarPanel: PinToolbarPanel?
@@ -305,9 +306,7 @@ final class PinWindow: NSPanel {
         guard abs(delta) > 0.01 else { return }
         if let canvas = editorCanvas {
             let d: CGFloat = delta > 0 ? 1.0 : -1.0
-            let nextW = AnnotationStyle.clampedSize(canvas.style.lineWidth + d)
-            canvas.applyStrokeWidth(nextW)
-            toolbarPanel?.barView.lineWidth = nextW; toolbarPanel?.subbarView.lineWidth = nextW
+            canvas.adjustSize(by: d)
             return
         }
         let step: CGFloat = event.hasPreciseScrollingDeltas ? delta * 0.004 : (delta > 0 ? 0.08 : -0.08)
@@ -498,7 +497,8 @@ extension PinWindow {
         syncGlowState()
         syncHoverBarVisibility()
 
-        let canvas = PinAnnotationCanvasView(baseSampler: acquireBaseSampler(), baseSize: baseSize, imageScale: imageScale)
+        let canvas = PinAnnotationCanvasView(baseSampler: acquireBaseSampler(), baseSize: baseSize, imageScale: imageScale,
+                                             settings: annotationSettings)
         canvas.frame = pinContentView.bounds
         canvas.autoresizingMask = [.width, .height]
         canvas.doc = annotationDoc
@@ -516,18 +516,7 @@ extension PinWindow {
         }
         canvas.onDocStateChanged = { [weak self, weak canvas] in
             guard let self, let canvas, let panel = self.toolbarPanel else { return }
-            panel.barView.activeTool = canvas.activeTool
-            panel.barView.textCapsule = canvas.style.textCapsule
-            panel.barView.canUndo = canvas.doc.canUndo
-            panel.barView.canRedo = canvas.doc.canRedo
-            panel.barView.nextStepNumber = canvas.doc.nextStepNumber()
-            panel.subbarView.activeTool = canvas.activeStyleTool
-            panel.subbarView.lineWidth = canvas.style.lineWidth
-            panel.subbarView.colorIndex = canvas.colorIndex
-            panel.subbarView.textCapsule = canvas.style.textCapsule
-            panel.subbarView.arrowStyle = canvas.style.arrowStyle
-            panel.subbarView.dashed = canvas.style.dashed
-            panel.subbarView.shapeStyle = canvas.style.shapeStyle
+            canvas.syncToolbar(panel.barView, panel.subbarView)
             self.toolbarPanel?.reposition(anchoringTo: self.imageScreenFrame, on: self.screen)
         }
         let handleBarAct: (ToolbarView.Action) -> Void = { [weak self, weak canvas] act in

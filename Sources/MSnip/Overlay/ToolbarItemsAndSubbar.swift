@@ -37,7 +37,7 @@ extension ToolbarView {
 
         // 1) 6 组精简核心标注工具（形状▾ / 画笔▾ / 箭头 / 文字▾ / 序号① / 打码▾）
         let shapeActive = (activeTool == .rect || activeTool == .ellipse || activeTool == .spotlight)
-        let curShape = shapeActive ? activeTool! : lastShapeTool
+        let curShape = shapeActive ? activeTool! : tools.shape
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: curShape.sfSymbolName,
@@ -48,7 +48,7 @@ extension ToolbarView {
         ))
 
         let brushActive = (activeTool == .pen || activeTool == .highlighter || activeTool == .line)
-        let curBrush = brushActive ? activeTool! : lastBrushTool
+        let curBrush = brushActive ? activeTool! : tools.brush
         let brushSym = (curBrush == .pen) ? "pencil" : curBrush.sfSymbolName
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
@@ -94,7 +94,7 @@ extension ToolbarView {
         ))
 
         let redactActive = (activeTool == .mosaic || activeTool == .gaussianBlur)
-        let curRedact = redactActive ? activeTool! : lastRedactTool
+        let curRedact = redactActive ? activeTool! : tools.redaction
         list.append(groupedToolItem(
             x: &x, y: y, h: h,
             symbol: curRedact.sfSymbolName,
@@ -209,9 +209,11 @@ extension ToolbarView {
         tip: String,
         targetTool: ToolKind?
     ) -> HitItem {
-        let w: CGFloat = hasChevron ? 36 : 27
+        // 内嵌编辑把两栏放在同一行。略收按钮留白，给折线开关和撤销组留位。
+        let compact = isPinEditorMode && !showsPinEditorActions
+        let w: CGFloat = (hasChevron ? 36 : 27) - (compact ? 2 : 0)
         let rect = CGRect(x: x, y: y, width: w, height: h)
-        x += w + 2
+        x += w + (compact ? 1 : 2)
         return HitItem(
             rect: rect,
             tooltip: tip,
@@ -281,21 +283,20 @@ extension ToolbarView {
 final class ToolbarSubbarView: NSView, SurfaceRefreshable {
     var onAction: ((ToolbarView.Action) -> Void)?
 
-    var activeTool: ToolKind? { didSet { if oldValue != activeTool { refresh() } } }
-    var lineWidth: CGFloat = 3.0 {
-        didSet {
-            let clamped = min(Self.maxStroke, max(Self.minStroke, lineWidth))
-            if abs(lineWidth - clamped) > 0.001 { lineWidth = clamped }
-            if abs(oldValue - lineWidth) > 0.001 { needsDisplay = true }
-        }
+    private(set) var activeTool: ToolKind?
+    private var style = AnnotationStyle()
+    private var lineWidth: CGFloat = 3 { didSet { if oldValue != lineWidth { needsDisplay = true } } }
+    var eyedropperActive = false { didSet { if oldValue != eyedropperActive { refresh() } } }
+
+    /// 选中旧标注时一次同步全部属性，避免每个字段都重建一遍按钮和提示。
+    func syncStyle(_ newStyle: AnnotationStyle, tool: ToolKind?) {
+        lineWidth = newStyle.sliderValue(for: tool)
+        guard tool != activeTool || newStyle != style else { return }
+        style = newStyle
+        activeTool = tool
+        refresh()
     }
-    var colorIndex: Int = 0 { didSet { if oldValue != colorIndex { refresh() } } }
-    var customColor: RGBAColor? { didSet { if oldValue != customColor { refresh() } } }
-    var eyedropperActive: Bool = false { didSet { if oldValue != eyedropperActive { refresh() } } }
-    var textCapsule: Bool = false { didSet { if oldValue != textCapsule { refresh() } } }
-    var arrowStyle: ArrowStyle = .classic { didSet { if oldValue != arrowStyle { refresh() } } }
-    var dashed: Bool = false { didSet { if oldValue != dashed { refresh() } } }
-    var shapeStyle: ShapeStyle = .stroke { didSet { if oldValue != shapeStyle { refresh() } } }
+
     var isPinEditorMode: Bool = false { didSet { if oldValue != isPinEditorMode { refresh() } } }
 
     static let minStroke = AnnotationStyle.minSize
@@ -307,6 +308,7 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
         case shapeStyle(ShapeStyle, Bool, Bool)
         case arrowStyle(ArrowStyle, Bool)
         case dashed(Bool)
+        case polyline(Bool)
         case capsule(String, Bool)
         case sizeDot(CGFloat, CGFloat)
         case badge(String, String, NSColor, CGFloat, CGFloat)
@@ -497,6 +499,13 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
             }
 
             var hasLeadingVariant = !variants.isEmpty
+            if tool == .line || tool == .arrow {
+                if hasLeadingVariant { x = addSeparator(at: x) }
+                let rect = CGRect(x: x, y: y, width: 24, height: h)
+                let tip = L("折线模式（单击加点，双击或回车完成，Esc 取消）")
+                list.append(Slot(rect: rect, tip: tip, action: .togglePolyline, visual: .polyline(style.polyline)))
+                x += 25
+            }
 
             if tool == .rect || tool == .ellipse {
                 x = addSeparator(at: x)
@@ -504,32 +513,32 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
                 let modes: [(ShapeStyle, String)] = [(.stroke, L("实线空心框")), (.dashed, L("虚线框")), (.filled, L("半透明填充"))]
                 for (mode, tip) in modes {
                     let r = CGRect(x: x, y: y, width: 23, height: h); x += 24
-                    list.append(Slot(rect: r, tip: tip, action: .selectShapeStyle(mode), visual: .shapeStyle(mode, isEll, shapeStyle == mode)))
+                    list.append(Slot(rect: r, tip: tip, action: .selectShapeStyle(mode), visual: .shapeStyle(mode, isEll, style.shapeStyle == mode)))
                 }
                 hasLeadingVariant = true
             } else if tool == .arrow {
                 let styles: [(ArrowStyle, String)] = [
-                    (.classic, L("经典实心箭头（选中后拖中点可弯成曲线）")),
-                    (.tapered, L("渐宽实心箭头（选中后拖中点可弯成曲线）")),
-                    (.openV, L("纤细开放箭头（选中后拖中点可弯成曲线）")),
-                    (.double, L("双向箭头（选中后拖中点可弯成曲线）"))
+                    (.classic, L("经典实心箭头（拖动中点添加锚点）")),
+                    (.tapered, L("渐宽实心箭头（拖动中点添加锚点）")),
+                    (.openV, L("纤细开放箭头（拖动中点添加锚点）")),
+                    (.double, L("双向箭头（拖动中点添加锚点）"))
                 ]
                 for (st, tip) in styles {
                     let r = CGRect(x: x, y: y, width: 24, height: h); x += 25
-                    list.append(Slot(rect: r, tip: tip, action: .selectArrowStyle(st), visual: .arrowStyle(st, arrowStyle == st)))
+                    list.append(Slot(rect: r, tip: tip, action: .selectArrowStyle(st), visual: .arrowStyle(st, style.arrowStyle == st)))
                 }
                 let dr = CGRect(x: x, y: y, width: 22, height: h); x += 23
-                list.append(Slot(rect: dr, tip: L("切换实线 / 虚线箭杆"), action: .toggleDashed, visual: .dashed(dashed)))
+                list.append(Slot(rect: dr, tip: L("切换实线 / 虚线箭杆"), action: .toggleDashed, visual: .dashed(style.dashed)))
                 hasLeadingVariant = true
             } else if tool == .line {
                 let dr = CGRect(x: x, y: y, width: 22, height: h); x += 23
-                list.append(Slot(rect: dr, tip: L("切换实线 / 虚线（选中后拖中点可弯成曲线）"), action: .toggleDashed, visual: .dashed(dashed)))
+                list.append(Slot(rect: dr, tip: L("切换实线 / 虚线（拖动中点添加锚点）"), action: .toggleDashed, visual: .dashed(style.dashed)))
                 hasLeadingVariant = true
             } else if tool == .text {
                 let capLabel = L("胶囊底")
                 let capW = max(54, ceil(GeekTheme.measureTextWidth(capLabel, font: .systemFont(ofSize: 11, weight: .semibold)) + 14))
                 let r = CGRect(x: x, y: y, width: capW, height: h); x += capW + 2
-                list.append(Slot(rect: r, tip: L("切换圆角胶囊底色标签 (K / ⌘B)"), action: .toggleTextCapsule, visual: .capsule(capLabel, textCapsule)))
+                list.append(Slot(rect: r, tip: L("切换圆角胶囊底色标签 (K / ⌘B)"), action: .toggleTextCapsule, visual: .capsule(capLabel, style.textCapsule)))
                 hasLeadingVariant = true
             }
 
@@ -584,11 +593,12 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
             ))
         } else if usesColor {
             x = addSeparator(at: x)
-            for (idx, color) in RGBAColor.presets.enumerated() {
+            for color in RGBAColor.presets {
                 let r = CGRect(x: x, y: y, width: 19, height: h); x += 19
-                list.append(Slot(rect: r, tip: L("切换标注颜色"), action: .selectColor(idx), visual: .swatch(color, customColor == nil && colorIndex == idx)))
+                list.append(Slot(rect: r, tip: L("切换标注颜色"), action: .selectColor(color), visual: .swatch(color, color == style.color)))
             }
             if !isPinEditorMode {
+                let customColor = RGBAColor.presets.contains(style.color) ? nil : style.color
                 let pr = CGRect(x: x + 2, y: y, width: 27, height: h); x += 29
                 list.append(Slot(rect: pr, tip: L("屏幕取色吸管 (I / ⌥+点击)"), action: .toggleEyedropper, visual: .eyedropper(eyedropperActive, customColor)))
             }
@@ -637,6 +647,20 @@ final class ToolbarSubbarView: NSView, SurfaceRefreshable {
         case .arrowStyle(let st, let sel):
             ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: sel, hovered: hov)
             ToolbarView.drawArrowStyleGlyph(st, in: rect, tint: sel ? ToolbarView.accentBlue : ToolbarView.inkDark, ctx: ctx)
+        case .polyline(let on):
+            ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: on, hovered: hov)
+            let x = rect.midX, y = rect.midY
+            ctx.saveGState()
+            ctx.setStrokeColor((on ? ToolbarView.accentBlue : ToolbarView.inkDark).cgColor)
+            ctx.setLineJoin(.round)
+            ctx.setLineCap(.round)
+            ctx.setLineWidth(1.7)
+            ctx.move(to: CGPoint(x: x - 7, y: y + 5))
+            ctx.addLine(to: CGPoint(x: x - 3, y: y - 4))
+            ctx.addLine(to: CGPoint(x: x + 3, y: y + 3))
+            ctx.addLine(to: CGPoint(x: x + 7, y: y - 6))
+            ctx.strokePath()
+            ctx.restoreGState()
         case .dashed(let on):
             ToolbarView.drawButtonBg(ctx: ctx, rect: rect, active: on, hovered: hov)
             ToolbarView.drawDashGlyph(in: rect, tint: on ? ToolbarView.accentBlue : ToolbarView.inkDark, ctx: ctx)

@@ -153,6 +153,7 @@ extension AppController {
             let oldHistoryLimit = self.config.captureHistoryLimit
             let oldShowMenuBarIcon = self.config.showMenuBarIcon
             mutate(&self.config)
+            self.annotationSettings.restore(self.config.annotations)
             let saved = self.config.save()
             w?.appConfigSaveFailed = !saved
             SmartClipboardProjectionManager.shared.isAdaptiveEnabled = self.config.terminalPasteAdaptEnabled
@@ -206,6 +207,7 @@ extension AppController {
 
     func makeCollageStudio() -> CollageStudioController {
         let c = CollageStudioController()
+        c.inlineEditor.annotationSettings = annotationSettings
         c.options = config.collageOptions
         c.historyRingProvider = { [weak self] in self?.historyRing }
         c.onOptionsChanged = { [weak self] opts in

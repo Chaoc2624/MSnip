@@ -39,7 +39,7 @@ enum ReleaseOverlayCopyTests {
                 let view = OverlayView(
                     snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
                     regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),
-                    initialColorIndex: 0, initialLineWidth: 2, colorCopyFormat: .hex,
+                    annotationSettings: AnnotationSettings(AnnotationDefaults(style: .init(lineWidth: 2))), colorCopyFormat: .hex,
                     showShortcutTips: false, lastHistorySelection: nil, pinHint: ""
                 )
                 let window = OverlayWindow(screen: screen, contentView: view)
@@ -243,7 +243,7 @@ enum ReleaseOverlayCopyTests {
         let view = OverlayView(
             snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
             regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: height),
-            initialColorIndex: 0, initialLineWidth: 2, colorCopyFormat: .hex,
+            annotationSettings: AnnotationSettings(AnnotationDefaults(style: .init(lineWidth: 2))), colorCopyFormat: .hex,
             showShortcutTips: false, lastHistorySelection: nil, pinHint: ""
         )
         checkCaptureState()
@@ -466,7 +466,7 @@ enum ReleaseOverlayCopyTests {
 
     private static func checkManualShelf(_ snapshot: ScreenSnapshot) async {
         let detector = RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: snapshot.screen.frame.height, snapMode: .off)
-        let view = OverlayView(snapshot: snapshot, regionDetector: detector, initialColorIndex: 0, initialLineWidth: 2,
+        let view = OverlayView(snapshot: snapshot, regionDetector: detector, annotationSettings: AnnotationSettings(AnnotationDefaults(style: .init(lineWidth: 2))),
                                colorCopyFormat: .hex, showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let ring = CaptureHistoryRing(directoryURL: dir, maxCount: 2)
@@ -566,7 +566,7 @@ enum ReleaseOverlayCopyTests {
 
     private static func checkRecordingSetup(_ snapshot: ScreenSnapshot) {
         let detector = RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: snapshot.screen.frame.height, snapMode: .off)
-        let view = OverlayView(snapshot: snapshot, regionDetector: detector, initialColorIndex: 0, initialLineWidth: 2,
+        let view = OverlayView(snapshot: snapshot, regionDetector: detector, annotationSettings: AnnotationSettings(AnnotationDefaults(style: .init(lineWidth: 2))),
                                colorCopyFormat: .hex, showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
         let duration = ToastHUD.configuredDurationSeconds
         ToastHUD.configuredDurationSeconds = 0
@@ -629,7 +629,7 @@ enum ReleaseOverlayCopyTests {
                                       context: nil, characters: "u", charactersIgnoringModifiers: "u", isARepeat: false, keyCode: 32)!
         for mode in [AutoSnapMode.off, .windowOnly, .windowAndControls] {
             let detector = RegionDetector(windows: windows, chrome: chrome, primaryScreenHeight: screen.maxY, snapMode: mode)
-            let view = OverlayView(snapshot: snapshot, regionDetector: detector, initialColorIndex: 0, initialLineWidth: 2,
+            let view = OverlayView(snapshot: snapshot, regionDetector: detector, annotationSettings: AnnotationSettings(AnnotationDefaults(style: .init(lineWidth: 2))),
                                    colorCopyFormat: .hex, showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
             defer {
                 view.stopOverlayVSync()

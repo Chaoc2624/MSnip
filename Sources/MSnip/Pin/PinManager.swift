@@ -15,6 +15,7 @@ final class PinManager {
     var onTranslateImage: ((CGImage, CGFloat, NSScreen) -> Void)?
     var onGlowStrengthChanged: ((CGFloat) -> Void)?
     var defaultGlowStrength: CGFloat = 0.45
+    var annotationSettings: AnnotationSettings?
 
     private var windows: [PinWindow] = []
     private let hoverCoordinator = PinHoverCoordinator()
@@ -53,6 +54,7 @@ final class PinManager {
             cascadeOffset: cascadeOffset,
             glowStrength: glowStrength ?? defaultGlowStrength
         )
+        win.annotationSettings = annotationSettings
         win.onGlowStrengthChanged = { [weak self] g in
             self?.defaultGlowStrength = g
             self?.onGlowStrengthChanged?(g)

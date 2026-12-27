@@ -300,6 +300,8 @@ enum DebugSettingsPersistenceAudit {
         recWin.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: recWin.window))
         failures += auditAppSwitch()
         failures += auditTranslationSwitch()
+        failures += auditAnnotationPreferences()
+        failures += auditPolylineInput()
         return failures
     }
 

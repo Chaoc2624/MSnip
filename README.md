@@ -228,6 +228,11 @@ MSnip uses Swift and native macOS frameworks with no third-party dependencies. I
 | [Screen recording](https://msnip.online/en/guides/mac-gif-screen-recorder/) | `⌥R` records a GIF or MP4. Draw as you record, then trim the clip. MP4 supports both system and microphone audio. |
 | [Paste](https://msnip.online/en/guides/claude-code-paste-image/) | `⌘V` pastes the image in chat, a file in Finder, or a PNG path when using Claude Code or Codex in a terminal. |
 
+**Markup tips**
+
+- Select Line or Arrow and turn on polyline mode in the style bar. Click to start and add corners. Double-click or press `Return` to finish. Use `⌘Z` or `Delete` to remove the last point and `Esc` to discard the draft. Drag to draw a single segment.
+- Captures, pins, and image editors share colors and styles. MSnip remembers line width, text size, and redaction size separately. New captures start with the selection ready to adjust.
+
 <a id="install"></a>
 ## Direct Download & Permissions
 
