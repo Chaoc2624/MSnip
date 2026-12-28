@@ -334,12 +334,48 @@ enum DebugSettingsPersistenceAudit {
         recWin.windowDidResignKey(event)
         expect(!recWin.isRecordingHotKey && tapActive, "Losing focus must also end canvas shortcut recording")
         recWin.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: recWin.window))
+        failures += auditSigningRow()
         failures += auditAppSwitch()
         failures += auditTranslationSwitch()
         failures += auditAnnotationPreferences()
         failures += auditPolylineInput()
         failures += auditToolbarSymbols()
         return failures
+    }
+
+    /// Debug 包通常没有证书行。只切换界面状态，不读取钥匙串或触发证书操作。
+    private static func auditSigningRow() -> [String] {
+        let settings = TranslationSettingsWindow()
+        let host = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: 840, height: 180))
+        let card = settings.buildPermissionsCard(y: 0, cardX: 0, cardW: host.bounds.width, in: host, signing: .enabled(canRemove: true))
+        guard let row = card.subviews.compactMap({ $0 as? GeekCustomDrawView }).last,
+              let action = card.subviews.compactMap({ $0 as? GeekButton }).first(where: { $0.title == L("移除证书") }) else {
+            return ["Missing local certificate row"]
+        }
+        func fits(_ status: String) -> Bool {
+            let w = GeekTheme.measureTextWidth(status, font: .systemFont(ofSize: 12.5, weight: .medium))
+            return action.frame.midY == row.frame.midY && action.frame.height >= 28 && action.frame.width >= action.fittingWidth
+                && row.frame.maxX == card.bounds.maxX - 16 && action.frame.maxX + w + 8 <= row.frame.maxX
+                && (row.accessibilityValue() as? String)?.hasSuffix(status) == true
+        }
+        let width = TranslationSettingsWindow.minWindowSize.width
+        card.frame.size.width = width - 2 * TranslationSettingsWindow.adaptiveSidePad(for: width)
+        guard action.style == .dangerGhost, action.isEnabled, !action.isHidden, fits(L("已开启")) else {
+            return ["Certificate removal must leave room for the enabled status after resizing"]
+        }
+        settings.updateSigningRow(row, action: action, state: .removed(canEnable: true))
+        guard action.style == .subtle, action.accessibilityLabel() == L("一键开启"), fits(L("证书已移除")) else {
+            return ["Re-enabling must fit beside the removed status and replace the removal action"]
+        }
+        settings.updateSigningRow(row, action: action, state: .removed(canEnable: false))
+        guard action.isHidden, !action.isEnabled, action.onClick == nil else {
+            return ["A read-only installation must clear the certificate action"]
+        }
+        settings.updateSigningRow(row, action: action, state: .available)
+        guard !action.isHidden, action.isEnabled, action.frame.maxX == row.frame.maxX else {
+            return ["The initial enable action must use the full trailing space"]
+        }
+        return []
     }
 
     /// 同一窗口按住、跨过相邻标签再拖回。悬停只能改变字和图标，不能在滑块上多画一块底色。
