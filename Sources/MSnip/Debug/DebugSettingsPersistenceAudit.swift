@@ -167,15 +167,17 @@ enum DebugSettingsPersistenceAudit {
             let fresh = TranslationSettingsWindow()
             fresh.persistence = settings.persistence
             fresh.appConfigProvider = { appConfig }
-            var scans = 0
-            fresh.onBeginHotKeyRecording = { scans += 1 }
+            var suspensions = 0
+            fresh.onBeginHotKeyRecording = { suspensions += 1 }
             fresh.prepareToShow(tab: tab)
             guard let first = fresh.loadedPages[tab], let win = fresh.window else {
                 failures.append("Missing settings page for direct entry to \(tab)"); continue
             }
             expect(fresh.loadedPages.count == 1 && !first.isHidden && first.window === win
                    && fresh.tabSegment.selectedIndex == tab.rawValue, "Direct entry must mount only \(tab)")
-            expect(scans == (tab == .shortcuts ? 1 : 0), "Scan shortcuts only on entry to Shortcuts")
+            let entryScan = fresh.shortcutAudit.pendingScan
+            expect((entryScan != nil) == (tab == .shortcuts) && suspensions == 0,
+                   "Only Shortcuts should schedule a scan, without suspending hotkeys while reading preferences")
             fresh.refreshOCRAndLatexUI()  // 模拟权限通知
             expect(fresh.ocrLatex.hasLoadedConfigs == (tab == .ocrAndLatex), "Load recognition settings only on the OCR tab")
             switch tab {
@@ -188,7 +190,7 @@ enum DebugSettingsPersistenceAudit {
                 expect(retries == 0, "Wait for Accessibility permission before retrying priority hotkeys")
                 fresh.refreshPermissionsRows(accessibilityGranted: true)
                 fresh.refreshPermissionsRows(accessibilityGranted: true)
-                expect(retries == 1 && scans == 0 && fresh.hotKeyEnableSwitch == nil,
+                expect(retries == 1 && suspensions == 0 && fresh.shortcutAudit.pendingScan == nil && fresh.hotKeyEnableSwitch == nil,
                        "Recover priority hotkeys without building or scanning the Shortcuts tab")
                 appConfig.hotKeysEnabled = false; appConfig.forcePriorityHotKeys = false
             case .shortcuts:
@@ -207,11 +209,31 @@ enum DebugSettingsPersistenceAudit {
             fresh.switchTab(next)
             let compactFrame = TranslationSettingsWindow.pageFrame(for: TranslationSettingsWindow.minWindowSize)
             expect(first.isHidden && fresh.loadedPages[next]?.frame == compactFrame, "First visit after resizing must fit the window")
+            expect(compactFrame.minY == fresh.topBarView.frame.maxY && compactFrame.maxY == fresh.footerBarView.frame.minY,
+                   "The resized settings page must meet both bars without gaps or overlap")
+            if tab == .general {
+                // 最窄窗口也要能切换全部标签，并区分手动检查和打开更新。
+                var actions: [String] = []
+                fresh.onCheckForUpdatesNow = { actions.append("check") }
+                fresh.onOpenUpdatePage = { actions.append("open") }
+                for version in [nil, "1.2.3", nil] {
+                    fresh.refreshAvailableUpdate(version)
+                    let tabs = fresh.tabSegment!, brand = fresh.brandTitleView!
+                    expect(brand.frame.maxX <= tabs.frame.minX && tabs.frame.maxX <= fresh.modeControls.themeToggleBtn!.frame.minX
+                           && tabs.proportionalFittingWidth <= tabs.frame.width && tabs.frame.height >= 34,
+                           "Settings tabs must fit between the version and theme controls without shrinking their click height")
+                    expect(brand.bounds.contains(brand.interactiveRect) && brand.accessibilityPerformPress(),
+                           "The version action must remain reachable at the minimum window size")
+                }
+                expect(actions == ["check", "open", "check"], "The version action must follow the available update")
+                expect(tabPressRestoresAppearance(fresh.tabSegment),
+                       "Pressing the tab margin must depress the selection and release cleanly without moving it")
+            }
             if tab == .shortcuts {
-                let previousScans = scans
                 fresh.shortcutAudit.snapshot = .empty
                 fresh.refreshPermissionsRows(accessibilityGranted: true)
-                expect(scans == previousScans, "Permission updates must not rescan a hidden Shortcuts tab")
+                expect(entryScan?.isCancelled == true && fresh.shortcutAudit.pendingScan == nil,
+                       "Leaving Shortcuts cancels the scan and permission updates must not restart it")
             }
             fresh.switchTab(tab)
             expect(fresh.loadedPages.count == 2 && fresh.loadedPages[tab] === first && !first.isHidden
@@ -219,20 +241,31 @@ enum DebugSettingsPersistenceAudit {
             if tab == .shortcuts {
                 expect(fresh.shortcutModeSegment?.selectedIndex == 1, "Keep the shortcut subpage on return")
                 fresh.switchTab(.ocrAndLatex)
-                let previousScans = scans
                 fresh.ocrLatex.textTransHotKeyBtn?.onClick?()
                 expect(fresh.activeTab == .shortcuts && fresh.shortcutModeSegment.selectedIndex == 0 && !fresh.globalShortcutsBox.isHidden,
                        "The text translation shortcut link must open Global Hotkeys")
                 if let pill = fresh.hotKeyPills[.textTranslate] {
                     expect(pill.visibleRect.contains(pill.bounds), "Reveal the text translation hotkey in the scroll viewport")
                 } else { failures.append("Missing text translation hotkey") }
-                expect(scans == previousScans + 1, "The shortcut link must scan only once")
+                let linkScan = fresh.shortcutAudit.pendingScan
+                fresh.refreshPermissionsRows(accessibilityGranted: true)
+                expect(linkScan != nil && linkScan == fresh.shortcutAudit.pendingScan && suspensions == 0,
+                       "The shortcut link and subsequent refresh must share a single scan")
+                let manual = fresh.rescanHotKeyConflicts()
+                expect(linkScan?.isCancelled == true && fresh.shortcutAudit.snapshot === manual,
+                       "A manual scan takes precedence over the pending scan")
+                fresh.scheduleHotKeyScan()
             }
             expectEvents([], 0, "Direct entry and navigation must not write settings")
 
             if tab == .translation { fresh.nameField.stringValue = "Close fixture" }
             if tab == .ocrAndLatex { fresh.ocrLatex.ocrVisionModelField?.stringValue = "close-fixture" }
+            let closingScan = fresh.shortcutAudit.pendingScan
             fresh.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: win))
+            if tab == .shortcuts {
+                expect(closingScan?.isCancelled == true && fresh.shortcutAudit.pendingScan == nil,
+                       "Closing settings must cancel the pending scan")
+            }
             switch tab {
             case .translation:
                 expect(translation.profiles.first?.name == "Close fixture", "Closing Models must commit the active field")
@@ -277,7 +310,10 @@ enum DebugSettingsPersistenceAudit {
         recWin.onBeginHotKeyRecording = { tapActive = false }
         recWin.onEndHotKeyRecording = { tapActive = true }
         recWin.prepareToShow(tab: .shortcuts)
+        let beforeRecording = recWin.shortcutAudit.pendingScan
         recWin.hotKeyPills[.capture]?.onClick?()
+        expect(beforeRecording?.isCancelled == true && recWin.shortcutAudit.pendingScan == nil,
+               "Starting a recording must replace the background scan with a current snapshot")
         recWin.refreshShortcutsPageUI(accessibilityGranted: true)
         expect(recWin.isRecordingHotKey && !tapActive && recWin.shortcutAudit.priorityPermBtn?.isHidden == true,
                "Pausing priority tap for hotkey recording must not show false Accessibility warning when already granted")
@@ -304,6 +340,37 @@ enum DebugSettingsPersistenceAudit {
         failures += auditPolylineInput()
         failures += auditToolbarSymbols()
         return failures
+    }
+
+    /// 在选中块上方的可点击留白按住。比较同一窗口的前后画面，不绑定配色和屏幕倍率。
+    private static func tabPressRestoresAppearance(_ tabs: GeekSegmentControl) -> Bool {
+        let frames = tabs.segmentRects(), index = tabs.selectedIndex
+        guard frames.indices.contains(index), let window = tabs.window,
+              let bitmap = tabs.bitmapImageRepForCachingDisplay(in: tabs.bounds),
+              let pixels = bitmap.bitmapData else { return false }
+        func snapshot() -> Data {
+            let count = bitmap.bytesPerRow * bitmap.pixelsHigh
+            pixels.update(repeating: 0, count: count)
+            tabs.cacheDisplay(in: tabs.bounds, to: bitmap)
+            return Data(bytes: pixels, count: count)
+        }
+        func mouse(_ type: NSEvent.EventType, y: CGFloat) -> NSEvent? {
+            let point = tabs.convert(CGPoint(x: frames[index].midX, y: y), to: nil)
+            return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        guard let down = mouse(.leftMouseDown, y: 1), let up = mouse(.leftMouseUp, y: 1),
+              let outside = mouse(.leftMouseDragged, y: -1) else { return false }
+        let rest = snapshot()
+        tabs.mouseDown(with: down)
+        let depressed = snapshot() != rest && tabs.segmentRects() == frames
+        tabs.mouseUp(with: up)
+        guard depressed, snapshot() == rest else { return false }
+        tabs.mouseDown(with: down)
+        tabs.mouseDragged(with: outside)
+        let restored = snapshot() == rest
+        tabs.mouseUp(with: up)
+        return restored && tabs.selectedIndex == index
     }
 
     /// 划词浮窗可能没收到单独的失焦事件。流式翻译中第一次切到外部应用就应该关闭。

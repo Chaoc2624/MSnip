@@ -1858,6 +1858,7 @@
 "截图与录屏" = "Capture & Recording";
 "识别与翻译" = "Recognition & Translation";
 "贴图与整理" = "Pins & Organizing";
+"检查中…" = "Checking…";
 "无冲突" = "No Conflicts";
 "%@ · 已改动" = "%@ · Modified";
 "关闭后所有全局热键都不响应，菜单栏菜单照常可用" = "When off, no global shortcut responds; the menu bar menu still works";

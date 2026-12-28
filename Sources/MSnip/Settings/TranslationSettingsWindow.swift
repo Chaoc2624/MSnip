@@ -47,6 +47,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
     }
     var activeTab: SettingsTab = .general
+    var pendingScreenCheck: Task<Void, Never>?
     var topBarView: GeekSurfaceView!
     var footerBarView: GeekSurfaceView!
     var footerDirBtn: GeekButton!
@@ -251,7 +252,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         win.contentView = root
 
         buildTopBar(in: root, width: W)
-        buildFooterBar(in: root, width: W, y: H - 42)
+        buildFooterBar(in: root, width: W, y: H - Self.footerBarHeight)
         GeekAccessibility.linkRowLabels(in: root)
         self.window = win
         layoutSettingsWindow()
@@ -263,16 +264,18 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     }
 
     private func buildTopBar(in root: GeekFlippedView, width W: CGFloat) {
-        let bar = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: W, height: 58), fill: GeekTheme.barBg)
+        let height = Self.topBarHeight
+        let bar = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: W, height: height), fill: GeekTheme.barBg)
         bar.autoresizingMask = [.width]
         topBarView = bar
         root.addSubview(bar)
 
-        bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 14, y: 15, width: 18, height: 28), kind: .close))
-        bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 34, y: 15, width: 18, height: 28), kind: .minimize))
-        bar.addSubview(GeekWindowCloseButton(frame: NSRect(x: 54, y: 15, width: 18, height: 28), kind: .zoom))
+        let closeRect = NSRect(x: 14, y: (height - 28) / 2, width: 18, height: 28)
+        bar.addSubview(GeekWindowCloseButton(frame: closeRect, kind: .close))
+        bar.addSubview(GeekWindowCloseButton(frame: closeRect.offsetBy(dx: 20, dy: 0), kind: .minimize))
+        bar.addSubview(GeekWindowCloseButton(frame: closeRect.offsetBy(dx: 40, dy: 0), kind: .zoom))
         let appVer = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
-        let brand = GeekBrandTitleView(frame: NSRect(x: 76, y: 0, width: 136, height: 58), version: "v\(appVer)")
+        let brand = GeekBrandTitleView(frame: NSRect(x: 76, y: 0, width: 0, height: height), version: "v\(appVer)")
         brand.onVersionClick = { [weak self] in
             guard let self else { return }
             if self.brandTitleView?.availableUpdateVersion != nil {
@@ -286,14 +289,14 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
 
         tabSegment = GeekSegmentControl(
             items: SettingsTab.allCases.map(\.title),
-            symbols: ["slider.horizontal.3", "command", "text.viewfinder", "cpu"],
-            selectedIndex: 0
+            symbols: Self.tabSymbols,
+            presentation: .settingsTabs
         )
-        tabSegment.frame = NSRect(x: round((W - 432) * 0.5), y: 12, width: 432, height: 34)
+        tabSegment.proportional = true
         tabSegment.setAccessibilityLabel(L("设置"))
         tabSegment.onSelect = { [weak self] idx in
-            guard let tab = SettingsTab(rawValue: idx) else { return }
-            self?.switchTab(tab)
+            guard let self, let tab = SettingsTab(rawValue: idx), tab != self.activeTab else { return }
+            self.switchTab(tab)
         }
         bar.addSubview(tabSegment)
 
@@ -317,7 +320,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         modeControls.themeToggleBtn = themeBtn
         bar.addSubview(themeBtn)
 
-        let topBorder = GeekSurfaceView(frame: NSRect(x: 0, y: 57, width: W, height: 1), fill: GeekTheme.border)
+        let topBorder = GeekSurfaceView(frame: NSRect(x: 0, y: height - 1, width: W, height: 1), fill: GeekTheme.border)
         topBorder.autoresizingMask = [.width]
         bar.addSubview(topBorder)
         syncTopBarThemeButton()
@@ -326,7 +329,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     }
 
     private func buildFooterBar(in root: GeekFlippedView, width W: CGFloat, y: CGFloat) {
-        let foot = GeekSurfaceView(frame: NSRect(x: 0, y: y, width: W, height: 42), fill: GeekTheme.barBg)
+        let foot = GeekSurfaceView(frame: NSRect(x: 0, y: y, width: W, height: Self.footerBarHeight), fill: GeekTheme.barBg)
         foot.autoresizingMask = [.width, .minYMargin]
         footerBarView = foot
         root.addSubview(foot)
@@ -359,6 +362,11 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     }
 
     func switchTab(_ tab: SettingsTab) {
+        // 首次进入需要同步构建表单，先把点击产生的顶栏动画交给合成器。
+        if loadedPages[tab] == nil, window?.isVisible == true, tabSegment?.selectedIndex == tab.rawValue {
+            tabSegment.displayIfNeeded()
+            CATransaction.flush()
+        }
         HotKeyConflictPopover.shared.closeIfShown(); ProviderAddAndPresetPopover.shared.closeIfShown(); MSnipOptionPopover.shared.closeIfShown()
         stopLiveHotKeyProbe(restoreHotKeys: true)
         cancelInlineHotKeyRecording(restoreHotKeys: true)
@@ -381,7 +389,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
         GeekAccessibility.linkRowLabels(in: page)
         loadedPages[tab] = page
-        layoutSettingsWindow()
+        layoutPage(page, tab: tab, frame: Self.pageFrame(for: root.bounds.size))
         return page
     }
 
@@ -389,13 +397,14 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         guard let root = window?.contentView else { return }
         let prevTab = activeTab
         let isChangingTab = (tab != prevTab)
+        if tab != .shortcuts { shortcutAudit.cancelScan() }
         if isChangingTab { loadedPages[prevTab]?.isHidden = true }
         activeTab = tab
         tabSegment.selectedIndex = tab.rawValue
         let nextPage = loadPage(tab, in: root)
         switch tab {
         case .general: refreshGeneralPageUI()
-        case .shortcuts: _ = rescanHotKeyConflicts()
+        case .shortcuts: scheduleHotKeyScan(afterTransition: isChangingTab)
         case .ocrAndLatex: refreshOCRAndLatexUI()
         case .translation:
             refreshTopBarPopups()
@@ -404,7 +413,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
             loadSelectedProfileIntoForm()
         }
         nextPage.isHidden = false
-        refreshPermissionsRows()
+        refreshPermissionsRows(deferScreenCheck: isChangingTab && window?.isVisible == true)
         if isChangingTab, window?.isVisible == true {
             let dir: CGFloat = tab.rawValue > prevTab.rawValue ? 1.0 : -1.0
             MSnipUITheme.animateTabPageEntrance(nextPage, fromDirection: dir)
@@ -470,6 +479,9 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         HotKeyConflictPopover.shared.closeIfShown(); ProviderAddAndPresetPopover.shared.closeIfShown(); MSnipOptionPopover.shared.closeIfShown()
         stopLiveHotKeyProbe(restoreHotKeys: true)
         cancelInlineHotKeyRecording(restoreHotKeys: true)
+        shortcutAudit.cancelScan()
+        pendingScreenCheck?.cancel()
+        pendingScreenCheck = nil
         flushActiveSettingsPage()
         onSettingsWillClose?()
         onWindowClosed?()

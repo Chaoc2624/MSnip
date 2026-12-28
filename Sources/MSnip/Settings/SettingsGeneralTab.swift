@@ -170,19 +170,36 @@ extension TranslationSettingsWindow {
         refreshRecordingControlsUI(with: cfg)
     }
 
-    func refreshPermissionsRows(accessibilityGranted: Bool = RegionDetector.checkAccessibilityPermission(prompt: false)) {
+    func refreshPermissionsRows(accessibilityGranted: Bool = RegionDetector.checkAccessibilityPermission(prompt: false),
+                                deferScreenCheck: Bool = false) {
+        pendingScreenCheck?.cancel()
+        pendingScreenCheck = nil
         if activeTab == .shortcuts {
             if !isRecordingHotKey { refreshShortcutsPageUI(accessibilityGranted: accessibilityGranted) }
             return
         }
         retryPriorityHotKeysIfNeeded(with: appConfigProvider?() ?? AppConfig(), accessibilityGranted: accessibilityGranted)
         guard activeTab == .general, screenPermRow != nil else { return }
-        let scrOK = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
-        GeekDotLabel.update(screenPermRow, dotColor: scrOK ? GeekTheme.emerald : GeekTheme.amber, text: L("屏幕录制"), detail: scrOK ? L("已授权") : "")
-        screenPermBtn.isHidden = scrOK
+        if deferScreenCheck && !ScreenCapturer.runtimeVerifiedAccess {
+            pendingScreenCheck = Task.detached(priority: .userInitiated) { [weak self] in
+                guard !Task.isCancelled else { return }
+                let granted = CGPreflightScreenCaptureAccess()
+                await self?.showScreenPermission(granted)
+            }
+        } else {
+            showScreenPermission(ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess())
+        }
 
         GeekDotLabel.update(axPermRow, dotColor: accessibilityGranted ? GeekTheme.emerald : GeekTheme.inkMuted, text: L("辅助功能"), detail: accessibilityGranted ? L("已授权") : "")
         axPermBtn.isHidden = accessibilityGranted
+    }
+
+    private func showScreenPermission(_ granted: Bool) {
+        guard !Task.isCancelled, activeTab == .general else { return }
+        pendingScreenCheck = nil
+        let ok = granted || ScreenCapturer.runtimeVerifiedAccess
+        GeekDotLabel.update(screenPermRow, dotColor: ok ? GeekTheme.emerald : GeekTheme.amber, text: L("屏幕录制"), detail: ok ? L("已授权") : "")
+        screenPermBtn.isHidden = ok
     }
 
     func chooseQuickSaveDirectory() {

@@ -179,6 +179,13 @@ final class ShortcutConflictUIState {
     var priorityStatusLabel: NSTextField?
     var priorityPermBtn: GeekButton?
     var snapshot: HotKeyConflictSnapshot = .empty
+    var pendingScan: Task<Void, Never>?
+
+    func cancelScan() {
+        pendingScan?.cancel()
+        pendingScan = nil
+    }
+
     var pendingForceCombo: KeyCombo?
     var recordingDetector = HotKeyDoubleTapDetector(maxModifierHold: 0.35, maxTapInterval: 0.44)
     var pendingSingleWork: DispatchWorkItem?

@@ -178,7 +178,7 @@ extension TranslationSettingsWindow {
         presetPill.isHidden = (idx != 0)
         presetLabel?.isHidden = (idx != 0)
         syncShortcutsResizeMetrics()
-        if idx == 0 && forceRescan { _ = rescanHotKeyConflicts() }
+        if idx == 0 && forceRescan { scheduleHotKeyScan(afterTransition: prevIdx != idx) }
         refreshShortcutsPageUI()
         if prevIdx != idx, window?.isVisible == true,
            let target = (idx == 0) ? globalShortcutsBox : canvasShortcutsBox {
@@ -204,8 +204,8 @@ extension TranslationSettingsWindow {
     func refreshShortcutsPageUI(accessibilityGranted: Bool = RegionDetector.checkAccessibilityPermission(prompt: false)) {
         guard hotKeyEnableSwitch != nil else { return }
         let cfg = appConfigProvider?() ?? AppConfig()
-        if Date().timeIntervalSince(shortcutAudit.snapshot.scannedAt) > 2.5 {
-            _ = rescanHotKeyConflicts(with: cfg)
+        if shortcutAudit.pendingScan == nil && Date().timeIntervalSince(shortcutAudit.snapshot.scannedAt) > 2.5 {
+            scheduleHotKeyScan()
         }
         retryPriorityHotKeysIfNeeded(with: cfg, accessibilityGranted: accessibilityGranted)
         let priorityActive = syncPriorityTakeoverStatus(with: cfg, accessibilityGranted: accessibilityGranted)
@@ -261,7 +261,11 @@ extension TranslationSettingsWindow {
         }
         if let btn = shortcutAudit.auditButton {
             let total = blockingCount + warningCount
-            if priorityActive && total > 0 {
+            if shortcutAudit.pendingScan != nil && shortcutAudit.snapshot.scannedAt == .distantPast {
+                btn.title = L("检查中…")
+                btn.symbolName = "shield"
+                btn.style = .ghost
+            } else if priorityActive && total > 0 {
                 btn.title = L("已优先接管 · 查看")
                 btn.symbolName = "bolt.shield"
                 btn.style = .accent
@@ -408,6 +412,7 @@ extension TranslationSettingsWindow {
             activeRecordingSlot = nil
             onEndHotKeyRecording?()
         }
+        shortcutAudit.cancelScan()
         activeCanvasRecording = action
         canvasKeyHintLabel.textColor = GeekTheme.accent
         canvasKeyHintLabel.stringValue = L("请直接按下「%@」的单键（无需按 ⌘/⌥ · Esc 取消 · ⌫ 恢复默认 %@）", action.title, action.defaultKey.uppercased())
@@ -606,16 +611,43 @@ extension TranslationSettingsWindow {
         refreshShortcutsPageUI()
     }
 
-    func rescanHotKeyConflicts(with cfg: AppConfig? = nil) -> HotKeyConflictSnapshot {
-        let cur = cfg ?? appConfigProvider?() ?? AppConfig()
+    /// 切页不等其他应用的偏好域同步。已有结果先保留，首次检查结束前不显示「无冲突」。
+    func scheduleHotKeyScan(afterTransition: Bool = false) {
+        guard activeTab == .shortcuts, !isRecordingHotKey, !shortcutAudit.liveDetective.isListening,
+              shortcutAudit.pendingScan == nil else { return }
+        // CopySymbolicHotKeys 只能在主线程调用，会占用一两帧。先并行读偏好，等切换动效结束再查系统。
+        let animating = afterTransition && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let deadline = animating ? ContinuousClock.now + .seconds(MSnipUITheme.settingsTabDuration) : nil
+        // 逐个取应用名称和标识也会等系统服务，只在这里取一份列表。
+        let apps = NSWorkspace.shared.runningApplications
+        shortcutAudit.pendingScan = Task.detached(priority: .userInitiated) { [weak self] in
+            let entries = HotKeyConflictScanner.readAppEntries(apps)
+            if let deadline { try? await Task.sleep(until: deadline, clock: .continuous) }
+            guard !Task.isCancelled else { return }
+            await self?.finishHotKeyScan(entries)
+        }
+    }
+
+    private func finishHotKeyScan(_ entries: [OccupiedHotKeyEntry]) {
+        // 等待主线程时也可能已切页、关窗、开始录入或手动重扫。
+        guard !Task.isCancelled else { return }
+        shortcutAudit.pendingScan = nil
+        guard activeTab == .shortcuts, !isRecordingHotKey, !shortcutAudit.liveDetective.isListening else { return }
+        _ = rescanHotKeyConflicts(appEntries: entries)
+        refreshShortcutsPageUI()
+    }
+
+    func rescanHotKeyConflicts(appEntries: [OccupiedHotKeyEntry]? = nil) -> HotKeyConflictSnapshot {
+        shortcutAudit.cancelScan()
+        let cur = appConfigProvider?() ?? AppConfig()
         let activeCombos = cur.hotKeysEnabled
             ? GlobalHotKeyAction.allCases.compactMap { cur.activeCombo(for: $0) }
             : []
         // 关键：瞬时暂卸 MSnip 自身热键后再做 Carbon 独占探测，彻底杜绝同进程探测撞上自己（-9878 误报）
         let needsSuspend = (activeRecordingSlot == nil && !shortcutAudit.liveDetective.isListening)
-        if needsSuspend { onBeginHotKeyRecording?() }
-        let snap = HotKeyConflictScanner.scan(probing: activeCombos)
-        if needsSuspend { onEndHotKeyRecording?() }
+        let snap = HotKeyConflictScanner.scan(probing: activeCombos, appEntries: appEntries,
+                                             suspend: needsSuspend ? onBeginHotKeyRecording : nil,
+                                             resume: needsSuspend ? onEndHotKeyRecording : nil)
         shortcutAudit.snapshot = snap
         return snap
     }

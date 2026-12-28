@@ -134,24 +134,27 @@ enum MSnipUITheme {
         }
     }
 
-    /// 设置页签与子页切换的方向性轻滑入 + 淡入微动效（纯 GPU 图层动画，不改 frame、不延迟交互，自动遵循减弱动态效果）
+    static let settingsTabDuration: CFTimeInterval = 0.19
+
+    /// 顶栏滑块与正文共用缓动。起步时直接响应，末段减速停住。
+    static func settingsTabMotion(_ keyPath: String) -> CABasicAnimation {
+        let animation = CABasicAnimation(keyPath: keyPath)
+        animation.duration = settingsTabDuration
+        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.78, 0.24, 1)
+        return animation
+    }
+
     static func animateTabPageEntrance(_ view: NSView, fromDirection dir: CGFloat) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         view.wantsLayer = true
         guard let layer = view.layer else { return }
-        let timing = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0.0
+        // 旧页已经隐藏，从透明开始会露出整块空白底色。
+        let fade = settingsTabMotion("opacity")
+        fade.fromValue = 0.78
         fade.toValue = 1.0
-        fade.duration = 0.16
-        fade.timingFunction = timing
-
-        let slide = CABasicAnimation(keyPath: "transform.translation.x")
-        slide.fromValue = dir * 16.0
+        let slide = settingsTabMotion("transform.translation.x")
+        slide.fromValue = dir * 6.0
         slide.toValue = 0.0
-        slide.duration = 0.19
-        slide.timingFunction = timing
 
         layer.removeAnimation(forKey: "msnipTabFade")
         layer.removeAnimation(forKey: "msnipTabSlide")
