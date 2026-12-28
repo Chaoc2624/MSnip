@@ -81,6 +81,7 @@
 11. **方案谈定再动手**：还在和用户商讨的方案写在 `docs/proposals/`，一个话题一个文件，写明状态、要解决的问题、现在的方案、待决定和没选的做法。改代码前先看有没有对应的方案：「商讨中」的不能开始写代码，用户明确同意后才改成「已定」，做完改成「已完成」，放弃改成「不做」。谈出新结论就直接改正文，只留最新的一版，旧内容看 git 记录。长截图仍记在 `docs/longshot/`。仓库是公开的，不要写入个人信息或不打算公开的计划。
 
 ### Release 反射限制与验证
+- 出包和发布版应用回归共用 `strip_release_binary`。有 `LC_DYLD_CHAINED_FIXUPS` 时在普通裁剪后用 `strip -N` 省去 nlist 和字符串表，签名前用 `dyld_info` 校验 Mach-O 结构及导入导出的一致性。
 - `scripts/bundle.sh` 在临时目录里将 `Sources/MSnip` 和 `Sources/MSnipCore` 合并为一个模块，保留相对路径和所有导入。`MSnipCore` 的空模块只参与导入解析。两目录的 Swift 文件名须唯一，不要占用生成文件名 `BundledLocalization.swift`。日常开发和 Debug 单测仍是两个模块。成品和 Release 回归只在核心库的临时副本中移除普通声明的 `public` 与 `package` 修饰符，允许编译器裁掉模块外才需要的访问器和元数据。修改扫描规则须用 `scripts/test-release-packaging.sh` 验证不会改动原文件、字符串和注释。
 - `scripts/release-build.sh` 开启 `-disable-reflection-metadata`，发布代码不依赖存储属性、枚举 case 或闭包捕获的反射信息。禁用 `Mirror`、`String(reflecting:)`、`dump` 和 `debugPrint`，包括别名和插值中的调用。`String(describing:)` 不能用来恢复字段或 case 名。
 - `SystemTranslationTaskView` 仅用普通 `let` 输入。不要在发布模块引入依赖 SwiftUI 字段发现的 `DynamicProperty`（含自定义包装器、`@State`、`@Binding`、`@Environment`、`@ObservedObject` 等）。需要这类状态时先恢复相应反射元数据并复测体积和界面行为。
