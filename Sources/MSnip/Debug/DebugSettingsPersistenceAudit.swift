@@ -227,7 +227,7 @@ enum DebugSettingsPersistenceAudit {
                 }
                 expect(actions == ["check", "open", "check"], "The version action must follow the available update")
                 expect(tabPressRestoresAppearance(fresh.tabSegment),
-                       "Pressing the tab margin must depress the selection and release cleanly without moving it")
+                       "Settings tabs must show one selection while hovering, pressing and dragging across tabs")
             }
             if tab == .shortcuts {
                 fresh.shortcutAudit.snapshot = .empty
@@ -342,10 +342,10 @@ enum DebugSettingsPersistenceAudit {
         return failures
     }
 
-    /// 在选中块上方的可点击留白按住。比较同一窗口的前后画面，不绑定配色和屏幕倍率。
+    /// 同一窗口按住、跨过相邻标签再拖回。悬停只能改变字和图标，不能在滑块上多画一块底色。
     private static func tabPressRestoresAppearance(_ tabs: GeekSegmentControl) -> Bool {
         let frames = tabs.segmentRects(), index = tabs.selectedIndex
-        guard frames.indices.contains(index), let window = tabs.window,
+        guard frames.count >= 2, frames.indices.contains(index), let window = tabs.window,
               let bitmap = tabs.bitmapImageRepForCachingDisplay(in: tabs.bounds),
               let pixels = bitmap.bitmapData else { return false }
         func snapshot() -> Data {
@@ -354,18 +354,33 @@ enum DebugSettingsPersistenceAudit {
             tabs.cacheDisplay(in: tabs.bounds, to: bitmap)
             return Data(bytes: pixels, count: count)
         }
-        func mouse(_ type: NSEvent.EventType, y: CGFloat) -> NSEvent? {
-            let point = tabs.convert(CGPoint(x: frames[index].midX, y: y), to: nil)
+        func mouse(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat) -> NSEvent? {
+            let point = tabs.convert(CGPoint(x: x, y: y), to: nil)
             return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
         }
-        guard let down = mouse(.leftMouseDown, y: 1), let up = mouse(.leftMouseUp, y: 1),
-              let outside = mouse(.leftMouseDragged, y: -1) else { return false }
+        let selected = frames[index], neighbor = frames[index == 0 ? 1 : index - 1]
+        guard let down = mouse(.leftMouseDown, x: selected.midX, y: 1),
+              let up = mouse(.leftMouseUp, x: selected.midX, y: 1),
+              let hover = mouse(.mouseMoved, x: neighbor.midX, y: neighbor.midY),
+              let across = mouse(.leftMouseDragged, x: neighbor.midX, y: neighbor.midY),
+              let back = mouse(.leftMouseDragged, x: selected.midX, y: 1),
+              let outside = mouse(.leftMouseDragged, x: selected.midX, y: -1) else { return false }
         let rest = snapshot()
+        tabs.mouseMoved(with: hover)
+        let over = snapshot()
+        // 选中块顶边往内两点，在图标和文字上方取一行空白像素。
+        let row = Int((neighbor.minY + 2) * CGFloat(bitmap.pixelsHigh) / tabs.bounds.height)
+        let band = row * bitmap.bytesPerRow..<(row + 1) * bitmap.bytesPerRow
+        guard over != rest, over[band] == rest[band] else { return false }
         tabs.mouseDown(with: down)
-        let depressed = snapshot() != rest && tabs.segmentRects() == frames
+        let depressed = snapshot()
+        tabs.mouseDragged(with: across)
+        guard snapshot() == rest else { return false }
+        tabs.mouseDragged(with: back)
+        guard depressed != rest, snapshot() == depressed, tabs.segmentRects() == frames else { return false }
         tabs.mouseUp(with: up)
-        guard depressed, snapshot() == rest else { return false }
+        guard snapshot() == rest else { return false }
         tabs.mouseDown(with: down)
         tabs.mouseDragged(with: outside)
         let restored = snapshot() == rest

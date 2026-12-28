@@ -34,7 +34,7 @@ final class GeekSegmentControl: GeekSegmentedView {
             guard oldValue != selectedIndex else { return }
             if usesSlidingPill {
                 if presentation == .settingsTabs {
-                    tabPressed = false
+                    clearPointerFeedback()
                     needsDisplay = true // 分隔线跟着选中项变化，画在滑块下方。
                 }
                 let animate = hasDrawnOnce && !isHiddenOrHasHiddenAncestor
@@ -207,23 +207,25 @@ final class GeekSegmentControl: GeekSegmentedView {
         if presentation == .resultBar {
             updateResultHover(at: pt)
         } else {
-            hoveredIdx = segmentIndex(atX: pt.x)
+            let idx = segmentIndex(atX: pt.x)
+            hoveredIdx = presentation == .settingsTabs && (tabPressed || idx == selectedIndex) ? nil : idx
         }
     }
-    override func mouseExited(with event: NSEvent) {
+    private func clearPointerFeedback() {
         hoveredIdx = nil
         tabPressed = false
         if presentation == .resultBar { FloatingTooltipHUD.hide(for: self) }
     }
+    override func mouseExited(with event: NSEvent) {
+        clearPointerFeedback()
+    }
     override func viewDidHide() {
         super.viewDidHide()
-        tabPressed = false
-        if presentation == .resultBar { hoveredIdx = nil; FloatingTooltipHUD.hide(for: self) }
+        if presentation == .settingsTabs || presentation == .resultBar { clearPointerFeedback() }
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { tabPressed = false }
-        if presentation == .resultBar && window == nil { hoveredIdx = nil; FloatingTooltipHUD.hide(for: self) }
+        if window == nil && (presentation == .settingsTabs || presentation == .resultBar) { clearPointerFeedback() }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -236,15 +238,18 @@ final class GeekSegmentControl: GeekSegmentedView {
         }
         let idx = segmentIndex(atX: pt.x)
         selectedIndex = idx
-        if presentation == .settingsTabs { tabPressed = true }
+        if presentation == .settingsTabs {
+            hoveredIdx = nil
+            tabPressed = true
+        }
         onSelect?(idx)
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard presentation == .settingsTabs else { return super.mouseDragged(with: event) }
         let pt = convert(event.locationInWindow, from: nil)
-        hoveredIdx = bounds.contains(pt) ? segmentIndex(atX: pt.x) : nil
-        tabPressed = hoveredIdx == selectedIndex
+        // 拖过其他标签时只松开原来的滑块，等下一次鼠标移动再显示悬停反馈。
+        tabPressed = bounds.contains(pt) && segmentIndex(atX: pt.x) == selectedIndex
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -426,7 +431,8 @@ final class GeekSegmentControl: GeekSegmentedView {
     private func drawLabels(in ctx: CGContext, bounds b: CGRect) {
         guard !items.isEmpty else { return }
         let rects = segmentRects()
-        let darkTabs = presentation == .settingsTabs && effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let settingsTabs = presentation == .settingsTabs
+        let darkTabs = settingsTabs && effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         #if DEBUG
         if proportionalFittingWidth > b.width + 0.5 {
             TruncationAudit.record(items.joined(separator: " | "), needed: proportionalFittingWidth, available: b.width)
@@ -436,16 +442,15 @@ final class GeekSegmentControl: GeekSegmentedView {
         for (i, label) in items.enumerated() {
             let sr = rects[i]
             let active = (i == selectedIndex)
-            if !active && hoveredIdx == i {
-                if presentation == .settingsTabs {
-                    ctx.fillRoundedRect(sr.insetBy(dx: 1, dy: 0), radius: 7,
-                                        color: MSnipUITheme.rgba(darkTabs ? 0xEFF3FF12 : 0xFFFFFF46).cgColor)
-                } else {
-                    ctx.fillRoundedRect(sr, radius: 6, color: GeekTheme.hoverSoft.cgColor)
-                }
+            // 标签层在滑块上方。顶栏悬停只提亮文字和图标，滑块始终是唯一的选中底色。
+            let hover = !active && hoveredIdx == i
+            let hoveredTab = settingsTabs && hover
+            if hover && !settingsTabs {
+                ctx.fillRoundedRect(sr, radius: 6, color: GeekTheme.hoverSoft.cgColor)
             }
             let font = segmentFont(active: active)
-            let fg = active ? (isBorderless ? ResultTheme.selectedInk : GeekTheme.inkPrimary) : GeekTheme.inkSecondary
+            let fg = active && isBorderless ? ResultTheme.selectedInk
+                : (active || hoveredTab ? GeekTheme.inkPrimary : GeekTheme.inkSecondary)
             let scale = GeekTheme.contextScale(ctx)
             if let syms = symbols, syms.indices.contains(i),
                let entry = GeekTheme.symbolEntry(syms[i], pointSize: 11.5, weight: .semibold, scale: scale) {
@@ -455,7 +460,8 @@ final class GeekSegmentControl: GeekSegmentedView {
                 let visibleTextW = min(textW, max(10, innerMax - entry.pointSize.width - gap))
                 let totalW = entry.pointSize.width + gap + visibleTextW
                 let sx = GeekTheme.snap(sr.midX - totalW * 0.5, scale: scale)
-                let symTint = active ? (darkTabs ? MSnipUITheme.rgba(0x94D6FFFF) : GeekTheme.accent) : GeekTheme.inkMuted
+                let symTint = active ? (darkTabs ? MSnipUITheme.rgba(0x94D6FFFF) : GeekTheme.accent)
+                    : (hoveredTab ? GeekTheme.inkSecondary : GeekTheme.inkMuted)
                 GeekTheme.drawSymbol(syms[i], pointSize: 11.5, weight: .semibold, in: CGRect(x: sx, y: sr.minY, width: entry.pointSize.width, height: sr.height), alpha: 0.96, tint: symTint)
                 let textX = sx + entry.pointSize.width + gap
                 let drawTextW = min(visibleTextW + 1, max(10, sr.maxX - textX - 2))
