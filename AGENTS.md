@@ -29,6 +29,7 @@
   - `CredentialStorage.swift` 统一提交翻译、识字和公式密钥。启用钥匙串后写入失败要保留原配置，不回退到明文。读不到密钥时不能根据空字段删除旧值。保存时带上原配置，确认用户主动清空或移除了服务后，先提交文件再删除密钥。
   - `ClipboardImagePromise.swift` / `CaptureHistoryRing.swift` / `ColorSampling.swift` / `ShortcutModels.swift`：延迟剪贴板提供器、异步微缩略图环形历史与取色/快捷键模型。预览读取待写入的内存图和 `plannedFileURL`，不要在主线程等整批写盘。原图和索引都写入后才淘汰历史，缩略图缺失时从原图补建。
   - `SmartClipboardProjectionManager.swift` / `EditorPasteMonitor.swift`：终端、编辑器与访达粘贴适配（终端里贴出临时 PNG 路径、访达里贴文件、普通应用贴图片；编辑器里只在必要时短暂监听内置终端焦点）。
+    纯图片从第一次写入起就记录读取时间。剪贴板历史工具预读或切到同样使用图片的编辑器时，不重新写入。按下 ⌘V 后已取图就不补贴，按键前已预读的图片仅在确认内置终端焦点时补贴路径。见 `EditorClipboardTests.swift`。
   - `InputEventSafety.swift` 统一管理热键、编辑器和长截图的事件监听。回调内不查权限，不重启监听。偶发超时延后复核，10 秒内再次超时或用户停用后让出接管。普通热键退回 Carbon。模拟按键和滚轮每次投递前都要核对辅助功能与 PostEvent 权限。一对按下、松开只核对一次。应用包或可执行文件被替换后，旧进程停止接管和模拟输入，设置刷新不能重新注册。
   - `CommandAndShelfModels.swift` / `HotKeyConflictModels.swift` / `ImageExportOptions.swift` / `TextPinCardRenderer.swift`：识字呈现方式（自动 / 静默直拷 / 双栏面板；`OCRDefaultPresentation.decide` 按图的大小决定，所有识字入口经 `AppController.presentOCR` 统一执行，⌥ 换成另一种；自动选了静默时识别出超过 15 行或表格仍打开双栏核对）与暂存架模型、热键冲突模型、外观与导出选项、剪贴板文字转便签贴图。
   - `VisionWorkerProtocol.swift`：识字子进程的管道协议（请求头、原始 RGBA 像素与识别结果的二进制编解码，不落临时文件），以及模型准备记录与读结果的等待上限。

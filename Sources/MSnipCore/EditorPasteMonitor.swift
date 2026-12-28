@@ -14,6 +14,7 @@ public final class EditorPasteMonitor {
 
     public var onFocusChanged: (() -> Void)?
     public var onCommandVPressed: (() -> Void)?
+    private(set) var commandVTimestamp: CGEventTimestamp = 0
     public var onOtherKeyPressed: (() -> Void)?
     var onTapStopped: (() -> Void)?
 
@@ -142,7 +143,14 @@ public final class EditorPasteMonitor {
 
         if keyCode == kVK_ANSI_V && mods == .maskCommand {
             if !isRepeat {
-                keyTap.enqueueIfCurrent { [weak self] in self?.onCommandVPressed?() }
+                // 主队列交付前目标可能已取走图片，必须以实际按键时间为准。
+                let now = DispatchTime.now().uptimeNanoseconds
+                let timestamp = event.timestamp == 0 ? now : min(event.timestamp, now)
+                keyTap.enqueueIfCurrent { [weak self] in
+                    guard let self else { return }
+                    self.commandVTimestamp = timestamp
+                    self.onCommandVPressed?()
+                }
             }
         } else if !isRepeat && EditorPasteMonitor.isClipboardMutationShortcut(keyCode: keyCode, modifiers: mods) {
             // 仅在按下 ⌘C / ⌘X 等可能改写剪贴板的快捷键时通知复核，普通打字与 ⌘S/⌘F/⌘P 等零唤醒、零 IPC
