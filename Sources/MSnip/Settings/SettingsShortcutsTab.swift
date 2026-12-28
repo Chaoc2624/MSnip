@@ -52,14 +52,17 @@ extension TranslationSettingsWindow {
         topStrip.addSubview(presetLbl)
 
         // 2) 子页面容器
-        let subFrame = NSRect(x: 0, y: 74, width: page.bounds.width, height: page.bounds.height - 74)
-        globalShortcutsBox = GeekFlippedView(frame: subFrame)
+        let pages = GeekFlippedView(frame: NSRect(x: 0, y: 74, width: page.bounds.width, height: page.bounds.height - 74))
+        pages.autoresizingMask = [.width, .height]
+        pages.wantsLayer = true
+        page.addSubview(pages)
+        globalShortcutsBox = GeekFlippedView(frame: pages.bounds)
         globalShortcutsBox.autoresizingMask = [.width, .height]
-        canvasShortcutsBox = GeekFlippedView(frame: subFrame)
+        canvasShortcutsBox = GeekFlippedView(frame: pages.bounds)
         canvasShortcutsBox.autoresizingMask = [.width, .height]
         canvasShortcutsBox.isHidden = true
-        page.addSubview(globalShortcutsBox)
-        page.addSubview(canvasShortcutsBox)
+        pages.addSubview(globalShortcutsBox)
+        pages.addSubview(canvasShortcutsBox)
 
         buildGlobalShortcutsSubPage(in: globalShortcutsBox, cardW: cardW)
         buildCanvasShortcutsSubPage(in: canvasShortcutsBox, cardW: cardW)
@@ -173,6 +176,7 @@ extension TranslationSettingsWindow {
         let prevIdx = shortcutSubMode
         shortcutSubMode = idx
         shortcutModeSegment.selectedIndex = idx
+        if prevIdx != idx { MSnipUITheme.crossfadeSettings(globalShortcutsBox.superview) }
         globalShortcutsBox.isHidden = (idx != 0)
         canvasShortcutsBox.isHidden = (idx != 1)
         presetPill.isHidden = (idx != 0)
@@ -180,10 +184,6 @@ extension TranslationSettingsWindow {
         syncShortcutsResizeMetrics()
         if idx == 0 && forceRescan { scheduleHotKeyScan(afterTransition: prevIdx != idx) }
         refreshShortcutsPageUI()
-        if prevIdx != idx, window?.isVisible == true,
-           let target = (idx == 0) ? globalShortcutsBox : canvasShortcutsBox {
-            MSnipUITheme.animateTabPageEntrance(target, fromDirection: idx > prevIdx ? 1.0 : -1.0)
-        }
     }
 
     private func resetCurrentShortcutSubMode() {

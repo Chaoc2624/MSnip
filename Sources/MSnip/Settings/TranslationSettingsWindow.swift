@@ -58,6 +58,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var isPinned: Bool = UserDefaults.standard.bool(forKey: TranslationSettingsWindow.pinnedDefaultsKey)
     var brandTitleView: GeekBrandTitleView!
     var tabSegment: GeekSegmentControl!
+    private let pageHost = GeekFlippedView()
     private(set) var loadedPages: [SettingsTab: GeekFlippedView] = [:]
     var translationListCard: GeekCardView!
 
@@ -251,6 +252,10 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         root.autoresizingMask = [.width, .height]
         win.contentView = root
 
+        pageHost.frame = root.bounds
+        pageHost.autoresizingMask = [.width, .height]
+        pageHost.wantsLayer = true
+        root.addSubview(pageHost)
         buildTopBar(in: root, width: W)
         buildFooterBar(in: root, width: W, y: H - Self.footerBarHeight)
         GeekAccessibility.linkRowLabels(in: root)
@@ -380,7 +385,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         let page = GeekFlippedView(frame: Self.pageFrame(for: Self.defaultWindowSize))
         page.autoresizingMask = [.width, .height]
         page.isHidden = true
-        root.addSubview(page, positioned: .below, relativeTo: footerBarView)
+        pageHost.addSubview(page)
         switch tab {
         case .general: buildGeneralPage(in: page)
         case .shortcuts: buildShortcutsPage(in: page)
@@ -398,7 +403,11 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         let prevTab = activeTab
         let isChangingTab = (tab != prevTab)
         if tab != .shortcuts { shortcutAudit.cancelScan() }
-        if isChangingTab { loadedPages[prevTab]?.isHidden = true }
+        if isChangingTab, let previous = loadedPages[prevTab] {
+            // 只对正文做合成过渡。旧页立即退出鼠标和旁白导航，顶栏滑块可独立折返。
+            MSnipUITheme.crossfadeSettings(pageHost)
+            previous.isHidden = true
+        }
         activeTab = tab
         tabSegment.selectedIndex = tab.rawValue
         let nextPage = loadPage(tab, in: root)
@@ -414,10 +423,6 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         }
         nextPage.isHidden = false
         refreshPermissionsRows(deferScreenCheck: isChangingTab && window?.isVisible == true)
-        if isChangingTab, window?.isVisible == true {
-            let dir: CGFloat = tab.rawValue > prevTab.rawValue ? 1.0 : -1.0
-            MSnipUITheme.animateTabPageEntrance(nextPage, fromDirection: dir)
-        }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { draft.profiles.count }

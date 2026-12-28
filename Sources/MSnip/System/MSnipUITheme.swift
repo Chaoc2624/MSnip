@@ -134,32 +134,27 @@ enum MSnipUITheme {
         }
     }
 
-    static let settingsTabDuration: CFTimeInterval = 0.19
+    static let settingsTabDuration: CFTimeInterval = 0.24
 
-    /// 顶栏滑块与正文共用缓动。起步时直接响应，末段减速停住。
+    /// 给滑块留出加速的前几帧，避免第一次合成时已经越过相邻标签。
     static func settingsTabMotion(_ keyPath: String) -> CABasicAnimation {
         let animation = CABasicAnimation(keyPath: keyPath)
         animation.duration = settingsTabDuration
-        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.78, 0.24, 1)
+        animation.fillMode = .backwards
+        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.30, 0.12, 0.26, 1)
         return animation
     }
 
-    static func animateTabPageEntrance(_ view: NSView, fromDirection dir: CGFloat) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        view.wantsLayer = true
-        guard let layer = view.layer else { return }
-        // 旧页已经隐藏，从透明开始会露出整块空白底色。
-        let fade = settingsTabMotion("opacity")
-        fade.fromValue = 0.78
-        fade.toValue = 1.0
-        let slide = settingsTabMotion("transform.translation.x")
-        slide.fromValue = dir * 6.0
-        slide.toValue = 0.0
-
-        layer.removeAnimation(forKey: "msnipTabFade")
-        layer.removeAnimation(forKey: "msnipTabSlide")
-        layer.add(fade, forKey: "msnipTabFade")
-        layer.add(slide, forKey: "msnipTabSlide")
+    /// 只对换内容的图层做过渡，给页签滑块留一点独立减速的时间。
+    static func crossfadeSettings(_ view: NSView?, duration: CFTimeInterval = 0.16) {
+        guard let view, let layer = view.layer, view.window?.isVisible == true,
+              !view.isHiddenOrHasHiddenAncestor, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = duration
+        fade.fillMode = .backwards
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.10, 0.22, 1)
+        layer.add(fade, forKey: kCATransition)
     }
 
     @inline(never)

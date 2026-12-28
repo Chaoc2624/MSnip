@@ -35,13 +35,13 @@ final class GeekSegmentControl: GeekSegmentedView {
             if usesSlidingPill {
                 if presentation == .settingsTabs {
                     clearPointerFeedback()
-                    needsDisplay = true // 分隔线跟着选中项变化，画在滑块下方。
+                    if hasDrawnOnce {
+                        MSnipUITheme.crossfadeSettings(tabTrack)
+                        MSnipUITheme.crossfadeSettings(labelsView, duration: 0.14)
+                    }
+                    tabTrack?.needsDisplay = true
                 }
-                let animate = hasDrawnOnce && !isHiddenOrHasHiddenAncestor
-                    && window?.isVisible == true
-                    && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                    && bounds.width > 1 && bounds.height > 1
-                syncPillFrame(animated: animate)
+                syncPillFrame(animated: canAnimate)
                 labelsView?.needsDisplay = true
             } else {
                 needsDisplay = true
@@ -61,6 +61,9 @@ final class GeekSegmentControl: GeekSegmentedView {
     var hoveredIdx: Int? {
         didSet {
             guard oldValue != hoveredIdx else { return }
+            if presentation == .settingsTabs, hasDrawnOnce, oldValue != selectedIndex {
+                MSnipUITheme.crossfadeSettings(labelsView, duration: 0.10)
+            }
             if usesSlidingPill { labelsView?.needsDisplay = true } else { needsDisplay = true }
         }
     }
@@ -88,12 +91,31 @@ final class GeekSegmentControl: GeekSegmentedView {
     }
 
     private static let pillShadowPad: CGFloat = 3.0
+    private var tabTrack: GeekCustomDrawView?
     private var pillView: GeekCustomDrawView?
     private var labelsView: GeekCustomDrawView?
     private var lastLaidOutSize: NSSize = .zero
     private var hasDrawnOnce = false
+    private var canAnimate: Bool {
+        hasDrawnOnce && !isHiddenOrHasHiddenAncestor && window?.isVisible == true
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && bounds.width > 1 && bounds.height > 1
+    }
     private var tabPressed = false {
-        didSet { if tabPressed != oldValue { pillView?.needsDisplay = true } }
+        didSet {
+            guard tabPressed != oldValue, let pillView, let layer = pillView.layer else { return }
+            // 按压只让滑块稍稍变暗。快速松手时从正在显示的亮度接着恢复。
+            let current = layer.presentation()?.opacity ?? layer.opacity
+            pillView.alphaValue = tabPressed ? 0.82 : 1
+            guard canAnimate else { layer.removeAnimation(forKey: "msnipPillPress"); return }
+            let press = CABasicAnimation(keyPath: "opacity")
+            press.fromValue = current
+            press.toValue = pillView.alphaValue
+            press.duration = tabPressed ? 0.08 : 0.12
+            press.fillMode = .backwards
+            press.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(press, forKey: "msnipPillPress")
+        }
     }
 
     init(
@@ -127,12 +149,23 @@ final class GeekSegmentControl: GeekSegmentedView {
         super.init(selectedIndex: selectedIndex)
         if usesSlidingPill {
             wantsLayer = true
-            let pill = GeekCustomDrawView(passThrough: true) { [weak self] view, ctx, b in
+            // 分隔线在滑块下方单独淡化。给整个控件做转场会把滑块的旧位置也留在画面上。
+            if presentation == .settingsTabs {
+                let track = GeekCustomDrawView(passThrough: true) { [weak self] view, ctx, b in
+                    guard let self else { return }
+                    let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    SettingsTabMaterial.drawTrack(in: ctx, bounds: b, dark: dark, segments: self.segmentRects(), selected: self.selectedIndex)
+                }
+                track.wantsLayer = true
+                tabTrack = track
+                addSubview(track)
+            }
+            let pill = GeekCustomDrawView(passThrough: true) { view, ctx, b in
                 let sr = b.insetBy(dx: GeekSegmentControl.pillShadowPad, dy: GeekSegmentControl.pillShadowPad)
                 guard sr.width > 2, sr.height > 2 else { return }
                 let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 if presentation == .settingsTabs {
-                    SettingsTabMaterial.drawSelection(in: ctx, rect: sr, dark: isDark, pressed: self?.tabPressed == true)
+                    SettingsTabMaterial.drawSelection(in: ctx, rect: sr, dark: isDark)
                     return
                 }
                 ctx.saveGState()
@@ -149,6 +182,7 @@ final class GeekSegmentControl: GeekSegmentedView {
             pill.wantsLayer = true
             pill.layer?.contentsCenter = CGRect(x: 0.35, y: 0.35, width: 0.30, height: 0.30)
             let labels = GeekCustomDrawView(passThrough: true)
+            if presentation == .settingsTabs { labels.wantsLayer = true }
             labels.onDraw = { [weak self] _, ctx, b in self?.drawLabels(in: ctx, bounds: b) }
             self.pillView = pill
             self.labelsView = labels
@@ -329,7 +363,8 @@ final class GeekSegmentControl: GeekSegmentedView {
     }
 
     private func syncSubviews(animated: Bool) {
-        if presentation == .settingsTabs { needsDisplay = true }
+        tabTrack?.frame = bounds
+        tabTrack?.needsDisplay = true
         labelsView?.frame = bounds
         syncPillFrame(animated: animated)
     }
@@ -359,7 +394,8 @@ final class GeekSegmentControl: GeekSegmentedView {
         // 从当前视觉位置起滑：快速连续点击不同标签时自然折返衔接，不跳变
         let pres = pillLayer.presentation()
         let fromPos = pres?.position ?? pillLayer.position
-        let fromWidth = pres?.bounds.width ?? pillLayer.bounds.width
+        let visible = pres ?? pillLayer
+        let fromWidth = visible.bounds.width * visible.transform.m11
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -383,10 +419,13 @@ final class GeekSegmentControl: GeekSegmentedView {
         position.fromValue = NSValue(point: fromPos)
         position.toValue = NSValue(point: toPos)
         pillLayer.add(position, forKey: "msnipPillPos")
-        if abs(fromWidth - toWidth) > 0.5 {
-            let width = motion("bounds.size.width")
-            width.fromValue = fromWidth
-            width.toValue = toWidth
+        if abs(fromWidth - toWidth) > 0.5, toWidth > 0 {
+            // AppKit 可能把自绘内容放在单独的子图层，只改 bounds 会让它瞬间换成目标宽度。
+            // 顶栏的选中块从当前视觉宽度缩放到原尺寸，文字和图标独立绘制。
+            let tabs = presentation == .settingsTabs
+            let width = motion(tabs ? "transform.scale.x" : "bounds.size.width")
+            width.fromValue = tabs ? fromWidth / toWidth : fromWidth
+            width.toValue = tabs ? 1 : toWidth
             pillLayer.add(width, forKey: "msnipPillWidth")
         } else {
             pillLayer.removeAnimation(forKey: "msnipPillWidth")
@@ -397,11 +436,7 @@ final class GeekSegmentControl: GeekSegmentedView {
         hasDrawnOnce = true
         guard let ctx = NSGraphicsContext.current?.cgContext, !items.isEmpty else { return }
         if presentation == .resultBar { drawResultBar(in: ctx); return }
-        if presentation == .settingsTabs {
-            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            SettingsTabMaterial.drawTrack(in: ctx, bounds: bounds, dark: dark, segments: segmentRects(), selected: selectedIndex)
-            return
-        }
+        if presentation == .settingsTabs { return }
         if presentation == .inlinePreset {
             for (i, r) in segmentRects().enumerated() {
                 let active = (i == selectedIndex)
@@ -514,31 +549,22 @@ final class GeekSegmentControl: GeekSegmentedView {
         }
     }
 
-    static func drawSelection(in ctx: CGContext, rect: CGRect, dark: Bool, pressed: Bool) {
-        // 仅改变绘制区域，不挪动点击范围或打断正在进行的横向滑动。
-        let sinks = pressed && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let r = sinks ? rect.insetBy(dx: 0.5, dy: 0.5).offsetBy(dx: 0, dy: 0.5) : rect
+    static func drawSelection(in ctx: CGContext, rect r: CGRect, dark: Bool) {
         ctx.saveGState()
-        if !pressed {
-            // Core Graphics 的投影偏移不随视图翻转，负值才落在按钮下方。
-            ctx.setShadow(offset: CGSize(width: 0, height: -1.25), blur: 2.5, color: color(dark ? 0x00000080 : 0x111C3045))
-        }
+        // Core Graphics 的投影偏移不随视图翻转，负值才落在按钮下方。
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.25), blur: 2.5, color: color(dark ? 0x00000080 : 0x111C3045))
         ctx.fillRoundedRect(r, radius: 7, color: color(dark ? 0x434A57FF : 0xE7EBF1FF))
         ctx.restoreGState()
         fill(ctx, r, radius: 7, top: dark ? 0x737A86FF : 0xFFFFFFFF,
              middle: dark ? 0x585F6CFF : 0xFAFBFDFF, at: 0.43, bottom: dark ? 0x434A57FF : 0xE7EBF1FF)
         ctx.strokeRoundedRect(r, radius: 7, color: color(dark ? 0x05090D66 : 0x1523382B), lineWidth: 0.5)
-        if pressed {
-            ctx.fillRoundedRect(r, radius: 7, color: color(0x00000011))
-        } else {
-            ctx.strokeRoundedRect(r.insetBy(dx: 0.4, dy: 0.4), radius: 6.6,
-                                  color: color(dark ? 0xFFFFFF2D : 0xFFFFFFB8), lineWidth: 0.8)
-            ctx.saveGState()
-            ctx.clip(to: CGRect(x: r.minX, y: r.minY, width: r.width, height: 2))
-            ctx.strokeRoundedRect(r.insetBy(dx: 0.5, dy: 0.5), radius: 6.5,
-                                  color: color(dark ? 0xFFFFFF38 : 0xFFFFFFFF))
-            ctx.restoreGState()
-        }
+        ctx.strokeRoundedRect(r.insetBy(dx: 0.4, dy: 0.4), radius: 6.6,
+                              color: color(dark ? 0xFFFFFF2D : 0xFFFFFFB8), lineWidth: 0.8)
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: r.minX, y: r.minY, width: r.width, height: 2))
+        ctx.strokeRoundedRect(r.insetBy(dx: 0.5, dy: 0.5), radius: 6.5,
+                              color: color(dark ? 0xFFFFFF38 : 0xFFFFFFFF))
+        ctx.restoreGState()
     }
 }
 
