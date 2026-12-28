@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Carbon
 import MSnipCore
 
 /// 通过实际窗口和表单事件核对持久化次数，所有凭据和文件操作都由内存替身承接。
@@ -186,6 +187,10 @@ enum DebugSettingsPersistenceAudit {
                 fresh.isPriorityTapActiveProvider = { active }
                 fresh.onReapplyHotKeys = { active = true; retries += 1 }
                 appConfig.hotKeysEnabled = true; appConfig.forcePriorityHotKeys = true
+                fresh.isPriorityTapSuspendedProvider = { true }
+                fresh.refreshPermissionsRows(accessibilityGranted: true)
+                expect(retries == 0 && !active, "Settings refresh must respect a suspended event tap")
+                fresh.isPriorityTapSuspendedProvider = { false }
                 fresh.refreshPermissionsRows(accessibilityGranted: false)
                 expect(retries == 0, "Wait for Accessibility permission before retrying priority hotkeys")
                 fresh.refreshPermissionsRows(accessibilityGranted: true)
@@ -310,6 +315,14 @@ enum DebugSettingsPersistenceAudit {
         recWin.onBeginHotKeyRecording = { tapActive = false }
         recWin.onEndHotKeyRecording = { tapActive = true }
         recWin.prepareToShow(tab: .shortcuts)
+        tapActive = false
+        recWin.isPriorityTapSuspendedProvider = { true }
+        recWin.refreshShortcutsPageUI(accessibilityGranted: true)
+        expect(recWin.shortcutAudit.priorityPermBtn?.isHidden == true &&
+               recWin.shortcutAudit.priorityStatusLabel?.stringValue == L("已暂停"),
+               "Suspended input monitoring should not prompt the user to grant Accessibility")
+        recWin.isPriorityTapSuspendedProvider = { false }
+        tapActive = true
         let beforeRecording = recWin.shortcutAudit.pendingScan
         recWin.hotKeyPills[.capture]?.onClick?()
         expect(beforeRecording?.isCancelled == true && recWin.shortcutAudit.pendingScan == nil,
@@ -335,12 +348,75 @@ enum DebugSettingsPersistenceAudit {
         expect(!recWin.isRecordingHotKey && tapActive, "Losing focus must also end canvas shortcut recording")
         recWin.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: recWin.window))
         failures += auditSigningRow()
+        failures += auditHotKeyFallback()
         failures += auditAppSwitch()
         failures += auditTranslationSwitch()
         failures += auditAnnotationPreferences()
         failures += auditPolylineInput()
         failures += auditToolbarSymbols()
         return failures
+    }
+
+    /// 真实路由，系统端口与 Carbon 注册由内存驱动，不能影响本机热键。
+    private static func auditHotKeyFallback() -> [String] {
+        var receive: InputEventTap.Receiver?
+        var permitted = true
+        var installations = 0
+        let access = InputEventAccess(accessibility: { true }, postEvents: { permitted })
+        let tap = InputEventTap(.hotKey, access: access) { _, callback in
+            installations += 1
+            receive = callback
+            return (resume: { true }, close: { receive = nil })
+        }
+        var carbon: KeyCombo?
+        let manager = HotKeyManager(tap: tap) { combo, _ in
+            carbon = combo
+            return (OSStatus(eventHotKeyExistsErr), nil)
+        }
+        var triggered: [GlobalHotKeyAction] = []
+        manager.delivery.onTrigger = { triggered.append($0) }
+        var config = AppConfig()
+        config.forcePriorityHotKeys = true
+        let binding = KeyCombo(keyCode: UInt32(kVK_ANSI_A), carbonModifiers: UInt32(cmdKey | shiftKey))
+        for action in GlobalHotKeyAction.allCases {
+            config.setGlobalCombo(action == .capture ? binding : nil, for: action)
+        }
+        manager.apply(config: config)
+        guard manager.isPriorityTapActive, carbon == nil, let down = receive,
+              let key = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_A), keyDown: true)
+        else { return ["Hotkey routing setup failed"] }
+        key.flags = []
+        guard !down(.keyDown, key) else { return ["Unbound key was consumed"] }
+        key.flags = [.maskCommand, .maskShift]
+        guard down(.keyDown, key) else { return ["Bound key was not handled"] }
+        permitted = false
+        _ = down(.tapDisabledByTimeout, key)
+        guard !down(.keyDown, key) else { return ["Disabled tap consumed a key"] }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+        guard triggered == [.capture], !manager.isPriorityTapActive,
+              carbon == binding, manager.failedActions == [.capture] else {
+            return ["Hotkey must fall back to Carbon and report a conflicting binding"]
+        }
+        permitted = true
+        manager.apply(config: config)
+        guard manager.isPriorityTapActive, manager.failedActions.isEmpty, !down(.keyDown, key),
+              installations == 2, let restored = receive else {
+            return ["Reauthorization must restore priority hotkeys exactly once"]
+        }
+        _ = restored(.tapDisabledByUserInput, key)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+        manager.apply(config: config)
+        guard manager.isTapSuspended, !manager.isPriorityTapActive, installations == 2 else {
+            return ["Reapplying settings restored a tap disabled by the user"]
+        }
+        config.forcePriorityHotKeys = false
+        manager.apply(config: config)
+        config.forcePriorityHotKeys = true
+        manager.apply(config: config)
+        guard manager.isPriorityTapActive, installations == 3 else {
+            return ["Explicitly enabling priority hotkeys must start a fresh tap"]
+        }
+        return []
     }
 
     /// Debug 包通常没有证书行。只切换界面状态，不读取钥匙串或触发证书操作。

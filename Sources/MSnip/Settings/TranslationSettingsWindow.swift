@@ -21,6 +21,7 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
     var onPreviewPinGlow: ((CGFloat) -> Void)?
     var appConfigProvider: (() -> AppConfig)?
     var isPriorityTapActiveProvider: (() -> Bool)?
+    var isPriorityTapSuspendedProvider: (() -> Bool)?
     var onReapplyHotKeys: (() -> Void)?
     var onBeginHotKeyRecording: (() -> Void)?
     var onEndHotKeyRecording: (() -> Void)?

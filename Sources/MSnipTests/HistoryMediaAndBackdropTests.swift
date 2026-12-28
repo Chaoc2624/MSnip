@@ -684,6 +684,26 @@ private func testAsyncEditorClipboardProjectionStateMachine(sampleImage: CGImage
     do {
         let drv = MockClipboardProjectionDriver()
         let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        mgr.driveEditorCommandV()
+        mgr.stopEditorMonitoring()
+        drv.resolveLatestProbe(.terminal)
+        drv.fireNextTimer()
+        check(drv.syntheticCommandVCount == 0 && mgr.currentProjectionMode == .imageOnly && mgr.ownedClipboardImage() != nil,
+              "撤销权限时应取消待补发的粘贴，保留剪贴板里的截图")
+        mgr.driveEditorFocusChanged()
+        mgr.driveEditorCommandV()
+        check(drv.pendingProbes.isEmpty, "停用后迟到的焦点和按键回调不能重启补贴")
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID)
+        drv.resolveLatestProbe(.terminal)
+        mgr.stopEditorMonitoring()
+        check(mgr.currentProjectionMode == .imageOnly && mgr.ownedClipboardImage() != nil,
+              "不能再监听焦点时要收回编辑器的临时路径，防止贴进代码区")
+    }
+
+    do {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
         drv.failsWrite = true
         check(!mgr.writeImage(sampleImage, scaleFactor: 2), "剪贴板拒绝图像时不能报告复制成功")
         check(!mgr.writeImage(sampleImage, scaleFactor: 2, forceIncludePath: true) && mgr.currentProjectionMode == .imageOnly,

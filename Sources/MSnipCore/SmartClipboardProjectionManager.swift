@@ -51,8 +51,7 @@ public final class SmartClipboardProjectionManager {
     public var isAdaptiveEnabled: Bool = true {
         didSet {
             if !isAdaptiveEnabled {
-                cancelPendingTasks(); editorMonitor.stop()
-                activeEditorPID = 0; activeEditorFocus = .indeterminate
+                detachEditor()
                 reprojectIfStillOwned(forApp: nil)
             } else if trackedBacking != nil {
                 reprojectIfStillOwned(forApp: NSWorkspace.shared.frontmostApplication)
@@ -172,13 +171,30 @@ public final class SmartClipboardProjectionManager {
         return trackedChangeCount >= 0
     }
 
-    public func clearTrackedState() {
+    /// 撤销输入权限时丢弃待补发动作，保留剪贴板承诺和原图。
+    public func stopEditorMonitoring() {
+        guard activeEditorPID > 0 else { return }
+        detachEditor()
+        // 失去焦点监听后，无法再判断何时从内置终端切回代码区。
+        guard lastMode == .terminalImageAndPath, !isForcedPathMode, checkOwnershipOrClear() else { return }
+        if transientBorrowDepth > 0 {
+            lastMode = .imageOnly
+        } else {
+            writeProjection(mode: .imageOnly, transient: true, attachProbe: false)
+        }
+    }
+
+    private func detachEditor() {
         cancelPendingTasks()
         editorMonitor.stop()
+        activeEditorPID = 0; activeEditorFocus = .indeterminate
+    }
+
+    public func clearTrackedState() {
+        detachEditor()
         trackedBacking?.releaseAll(); trackedBacking = nil
         trackedFileBox = nil; currentProbe = nil
         trackedChangeCount = -1; lastMode = .imageOnly; isForcedPathMode = false
-        activeEditorPID = 0; activeEditorFocus = .indeterminate
     }
 
     /// 供划词翻译 `⌘C` 兜底临时借用系统剪贴板：若当前剪贴板正归 MSnip 延迟截图所有，借用期间暂停失效清理，归还时无损重挂原投影（避免触发整图 PNG 同步编码）
@@ -209,7 +225,7 @@ public final class SmartClipboardProjectionManager {
         // 借用期间暂停的计时器要接着跑：否则刚在终端粘贴过的截图会一直停在「路径」模式。
         // ⌘V 后的补粘贴只在几十毫秒内有意义，借用结束时已过期，不再恢复
         guard let resume, checkOwnershipOrClear() else { return false }
-        if let pid = resume.revertPID { scheduleOpaqueEditorRevert(expectedPID: pid) }
+        if let pid = resume.revertPID, pid == activeEditorPID { scheduleOpaqueEditorRevert(expectedPID: pid) }
         if resume.refreshProbe { handleImageConsumedInEditor() }
         return restoreOwnedProjection
     }
@@ -232,6 +248,7 @@ public final class SmartClipboardProjectionManager {
         editorMonitor.onFocusChanged = { [weak self] in self?.handleEditorFocusChanged() }
         editorMonitor.onCommandVPressed = { [weak self] in self?.handleEditorCommandVPressed() }
         editorMonitor.onOtherKeyPressed = { [weak self] in self?.handleEditorOtherKeyPressed() }
+        editorMonitor.onTapStopped = { [weak self] in self?.stopEditorMonitoring() }
     }
 
     private func reprojectIfStillOwned(forApp app: NSRunningApplication?) {
@@ -398,7 +415,7 @@ public final class SmartClipboardProjectionManager {
         let bundleID = app?.bundleIdentifier
         guard isAdaptiveEnabled else { return (.imageOnly, 0) }
         if ClipboardTerminalAdapter.isEditorBundleID(bundleID), let pid = app?.processIdentifier, pid > 0 {
-            return (.imageOnly, pid)
+            return (.imageOnly, InputEventAccess.shared.canListen ? pid : 0)
         }
         return (ClipboardTerminalAdapter.projectionMode(forBundleID: bundleID, adaptiveEnabled: true), 0)
     }

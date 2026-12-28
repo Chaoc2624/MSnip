@@ -106,6 +106,9 @@
 "全局热键总开关关闭中 · 开启总开关后生效" = "Global shortcuts are off · Takes effect when they are turned on";
 "● 已生效 · 优先压过冲突应用与系统热键（关闭即彻底卸载）" = "● Active · Takes priority over conflicting apps and system shortcuts";
 "⚠ 需先授予「辅助功能」权限，当前自动回退常规热键" = "⚠ Needs Accessibility permission · Using regular shortcuts for now";
+"应用文件已更换，全局热键已暂停，请重新打开 MSnip" = "MSnip was replaced. Reopen it to resume global shortcuts.";
+"已暂停" = "Paused";
+"优先接管已暂停，当前使用常规热键。关闭后重新开启此选项可重试。" = "Priority Override is paused. Regular shortcuts are in use. Turn this option off and back on to retry.";
 "已优先接管" = "Priority On";
 "已开启头部优先接管，将压过冲突：%@" = "Priority override is on and takes precedence over: %@";
 "（点击查看冲突体检或开启强制优先接管）" = " (click to check conflicts or enable priority override)";
@@ -1296,6 +1299,7 @@
 /* Overlay/LongShotSession.swift */
 "长截图 · 在框内上下滚动 (%@ × %@)" = "Scrolling capture · Scroll up or down inside the frame (%@ × %@)";
 "开启「辅助功能」后可用自动滚动，当前可直接手动滚轮" = "Auto-scroll needs Accessibility permission · You can scroll manually now";
+"自动滚动暂不可用，请手动滚动继续长截图" = "Auto-scroll is unavailable. Scroll manually to continue capturing.";
 "横向长截图 · 在框内左右滑动页面拼接" = "Horizontal capture · Scroll left or right inside the frame";
 "纵向长截图 · 在框内上下滚动拼接" = "Vertical capture · Scroll up or down inside the frame";
 "暂无可撤回的上一段拼接" = "Nothing to undo";
