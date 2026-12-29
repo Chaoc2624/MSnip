@@ -325,6 +325,10 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
             guard let self, generation == self.clickGeneration, timestamp >= start,
                   let window = self.window, !NSApp.isHidden, AppSwitchAutoClose.isReady(window),
                   self.canAutoClose else { return }
+            // close() 先发 windowWillClose。先把隐藏操作交给 WindowServer，
+            // 避免同一轮主线程上的监听移除、朗读停止和视图清理拖住画面。
+            window.orderOut(nil)
+            CATransaction.flush()
             window.close()
         }
     }

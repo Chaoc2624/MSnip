@@ -612,22 +612,36 @@ enum DebugSettingsPersistenceAudit {
     private static func auditTranslationOutsideClicks() -> [String] {
         for sentence in [false, true] {
             let translation = TextTranslateWindowController()
-            var click: ((TimeInterval) -> Void)?
-            var closes = 0, watches = 0
-            translation.observeExternalClicks = { handler in
-                watches += 1
-                click = handler
-                return { watches -= 1; click = nil }
-            }
-            translation.onWindowClosed = { closes += 1 }
             if sentence { translation.debugPrepareParallelForAudit() }
             else { translation.debugPrepareForAudit() }
             guard let panel = translation.window else { return ["Missing click fixture"] }
+            let windowID = CGWindowID(panel.windowNumber)
+            // isVisible 可以比 WindowServer 先变成 false。只查询本次测试的透明窗口。
+            func isOnScreen() -> Bool? {
+                guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]] else { return nil }
+                return rows.first?[kCGWindowIsOnscreen as String] as? Bool == true
+            }
+            var click: ((TimeInterval) -> Void)?
+            var closes = 0, watches = 0
+            var hiddenAtRemoval = false
+            translation.observeExternalClicks = { handler in
+                watches += 1
+                click = handler
+                return {
+                    hiddenAtRemoval = !panel.isVisible && isOnScreen() == false
+                    watches -= 1
+                    click = nil
+                }
+            }
+            translation.onWindowClosed = { closes += 1 }
+            translation.isPinned = false
+            translation.applyWindowLevelAndPin()
             panel.alphaValue = 0
             panel.ignoresMouseEvents = true
             panel.orderFront(nil)
+            CATransaction.flush()
             defer { if panel.isVisible { panel.close() } }
-            translation.isPinned = false
+            guard isOnScreen() == true else { return ["Translation missing from WindowServer before outside click"] }
             translation.syncOutsideClickMonitor()
             guard let first = click, watches == 1 else { return ["Missing outside click monitor"] }
             translation.isPinned = true
@@ -646,10 +660,12 @@ enum DebugSettingsPersistenceAudit {
             guard panel.isVisible, closes == 0 else { return ["Stale or suppressed click dismissed translation"] }
             if sentence { translation.scheduleStreamingRelayout() }
             current(ProcessInfo.processInfo.systemUptime)
-            current(ProcessInfo.processInfo.systemUptime)
-            guard closes == 1, !panel.isVisible, translation.window == nil, watches == 0 else {
+            guard closes == 1, !panel.isVisible, translation.window == nil, watches == 0, click == nil else {
                 return ["First outside click must immediately close the inactive panel and remove its monitor"]
             }
+            guard hiddenAtRemoval else { return ["Translation must be off screen before removing the click monitor"] }
+            current(ProcessInfo.processInfo.systemUptime)
+            guard closes == 1 else { return ["Late outside click closed the same panel twice"] }
         }
         return []
     }
