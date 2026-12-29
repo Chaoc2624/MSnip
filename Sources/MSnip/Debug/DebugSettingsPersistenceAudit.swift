@@ -285,7 +285,10 @@ enum DebugSettingsPersistenceAudit {
 
         // 没打开过「模型与服务」页就在「识字与翻译」页换默认翻译引擎：服务列表还没建，不能崩溃，也不能顺带建页
         var engines = [TranslationProviderProfile.makePreset(.openAICompatible), TranslationProviderProfile.makePreset(.openAICompatible)]
-        for i in engines.indices { engines[i].isEnabled = true }
+        for i in engines.indices { engines[i].apiKey = "fixture-key" }
+        let pending = TranslationProviderProfile(name: "Custom", kind: .openAICompatible,
+            endpoint: "https://translation.example/v1", model: "test", customHeadersJSON: #"{"User-Agent":"fixture"}"#)
+        engines.append(pending)
         var pickConfig = TranslationSettingsConfig(profiles: engines)
         let picker = TranslationSettingsWindow()
         picker.persistence = SettingsPersistence(
@@ -299,8 +302,37 @@ enum DebugSettingsPersistenceAudit {
             picker.selectTranslationEngine(profileID: engines[1].id)
             expect(pickConfig.activeProfileID == engines[1].id && picker.loadedPages[.translation] == nil,
                    "Picking the default engine before opening Models must save it without building that tab")
+            picker.selectTranslationEngine(profileID: pending.id)
             picker.switchTab(.translation)
             expect(picker.tableView?.selectedRow == 1, "Models must show the engine picked on the OCR tab")
+            picker.tableView.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+            picker.onSetAsPrimaryClicked()
+            expect(picker.setDefaultBtn.isHidden && !picker.setDefaultBtn.isEnabled && picker.testBtn.title == L("测试并启用")
+                   && pickConfig.activeProfileID == engines[1].id, "An unverified service must not have a shortcut to activation")
+            let success = (ok: true, message: "OK")
+            picker.finishProfileTest((false, "HTTP 401"), tested: pending)
+            expect(pickConfig.activeProfileID == engines[1].id && !pickConfig.profiles[2].isConfiguredReady,
+                   "A failed test must keep the previous service")
+            picker.modelField.stringValue = "other"
+            picker.finishProfileTest(success, tested: pending)
+            expect(picker.draft.profiles[2].model == "other" && !picker.draft.profiles[2].isConfiguredReady,
+                   "Ignore a late result for a different model, even before editing ends")
+            picker.modelField.stringValue = pending.model
+            picker.commitCurrentFormEdits()
+            let save = picker.persistence.saveTranslation
+            picker.persistence.saveTranslation = { _ in false }
+            picker.finishProfileTest(success, tested: pending)
+            picker.persistence.saveTranslation = save
+            picker.flushActiveSettingsPage()
+            expect(picker.draft == pickConfig && pickConfig.activeProfileID == engines[1].id && !pickConfig.profiles[2].isConfiguredReady,
+                   "A failed save must not leave a pending activation in the draft")
+            picker.finishProfileTest(success, tested: pending)
+            expect(pickConfig.resolvedActiveProfile?.id == pending.id && !picker.setDefaultBtn.isHidden
+                   && picker.testBtn.title == L("测试连接"), "Successful keyless activation must match actual dispatch")
+            picker.extraField2.stringValue = "{}"
+            picker.controlTextDidChange(Notification(name: NSText.didChangeNotification, object: picker.extraField2))
+            expect(picker.setDefaultBtn.isHidden && picker.draft.profiles[2].configurationIssue == .needsVerification,
+                   "Changing headers must immediately invalidate the keyless service")
         } else { failures.append("Missing default translation engine picker") }
         picker.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: picker.window))
 

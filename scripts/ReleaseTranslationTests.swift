@@ -23,6 +23,7 @@ struct ReleaseTranslationTests {
                 if all || CommandLine.arguments.contains("--vision") { try await ReleaseVisionTests.run() }
                 guard all || CommandLine.arguments.contains("--translation") else { exit(0) }
                 try checkConfig()
+                try checkKeylessRequests()
                 checkSelectionRanges()
                 checkSelectionWindow()
                 checkWebSelection()
@@ -605,6 +606,30 @@ struct ReleaseTranslationTests {
         _ = await SelectionTextGrabber.copyFromFocusedInput(input, allowSelectAll: true)
         guard keys.isEmpty, !SelectionTextGrabber.isBusy else { fail("不应借用带保密标记的剪贴板") }
         print("  ✓ 原地替换全选重试、切窗、选区变化、取消与并发复制保护")
+    }
+
+    /// 直接构造与翻译、视觉识别相同的请求，不连接外部服务。
+    static func checkKeylessRequests() throws {
+        let url = URL(string: "https://translation.example/v1")!
+        for kind in TranslationProviderKind.llmProtocolCases {
+            func request(_ key: String, _ headers: String) throws -> URLRequest {
+                try LLMTranslator.makeProtocolJSONRequest(url: url, kind: kind, apiKey: key,
+                    customHeadersJSON: headers, timeout: 10, body: [:])
+            }
+            let blank = try request("", #"{"User-Agent":"fixture"}"#)
+            guard blank.value(forHTTPHeaderField: "User-Agent") == "fixture",
+                  ["Authorization", "x-api-key", "x-goog-api-key"].allSatisfy({ blank.value(forHTTPHeaderField: $0) == nil })
+            else { fail("免密钥请求丢失自定义请求头或添加了占位密钥") }
+            let custom = try request("", #"{"Authorization":"custom"}"#)
+            guard custom.value(forHTTPHeaderField: "Authorization") == "custom" else { fail("保留显式指定的鉴权头") }
+            let keyed = try request("fixture", "")
+            let header = kind == .geminiNative ? "x-goog-api-key" : (kind == .anthropicCompatible ? "x-api-key" : "Authorization")
+            guard keyed.value(forHTTPHeaderField: header) == (header == "Authorization" ? "Bearer fixture" : "fixture")
+            else { fail("填写密钥时应沿用协议规定的鉴权头") }
+        }
+        guard LLMTranslator.customHeaders("[]") == nil, LLMTranslator.customHeaders(#"{"token":42}"#) == nil
+        else { fail("试译不能忽略错误的请求头格式") }
+        print("  ✓ 四种大模型协议的免密钥请求、自定义请求头和常规鉴权")
     }
 
     static func checkConfig() throws {

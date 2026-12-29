@@ -364,6 +364,8 @@ extension TextTranslateWindowController {
         let mode = selectedMode, tone = selectedPolishTone, solo = soloParallelProfile
         let srcLang = selectedSourceLang, dstLang: TranslationTargetLang = (mode == .polish) ? .autoZhEn : selectedTargetLang
         let engID = effectiveSingleEngineID, hostWin = self.window, rich = mode.rendersRichMarkdown
+        // 默认服务未就绪时，菜单显示实际可用服务，调度仍需带回跳过默认服务的原因。
+        let usesDefault = solo == nil && selectedEngineID == TranslationService.shared.settings.activeProfileID
         card.titleLabel.stringValue = solo?.displayName ?? mode.title
 
         if !forceRefresh, let hit = sessionResultCache.lookup(source: source, sourceLang: srcLang, targetLang: dstLang, mode: mode, polishTone: tone, profileID: engID, isParallel: solo != nil) {
@@ -383,7 +385,7 @@ extension TextTranslateWindowController {
             do {
                 let res = try await TranslationService.shared.translateDocument(
                     text: source, sourceOverride: srcLang, targetOverride: dstLang,
-                    mode: mode, polishTone: tone, profileOverrideID: engID, hostWindow: hostWin,
+                    mode: mode, polishTone: tone, profileOverrideID: usesDefault ? nil : engID, hostWindow: hostWin,
                     onStreamChunk: { [weak self, weak card] partial in
                         guard let self, let card, self.translationToken == token else { return }
                         card.setContentText(partial, richMarkdown: rich)
