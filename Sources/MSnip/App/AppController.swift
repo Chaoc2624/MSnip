@@ -104,6 +104,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         }
         hotKeyManager.unregisterAll()
         selectionBubbleController.shutdown()
+        textTranslateSlot.loaded?.stopOutsideClickMonitor()
         VisionWorkerClient.shared.shutdown()
         config.flushPendingSave()
         historyRing.flushPendingWrites()
@@ -147,6 +148,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             self.hotKeyManager.unregisterAll()
             self.stopInputAssistance()
             self.selectionBubbleController.shutdown()
+            self.textTranslateSlot.loaded?.stopOutsideClickMonitor()
             MSnipLog.warning(.permission, "Application replaced; stopped input monitoring")
             guard !self.updateChecker.isInstalling, !LocalCertificateSigner.isBusy else { return }
             self.settingsSlot.loaded?.refreshShortcutsPageUI()

@@ -351,6 +351,7 @@ enum DebugSettingsPersistenceAudit {
         failures += auditHotKeyFallback()
         failures += auditAppSwitch()
         failures += auditTranslationSwitch()
+        failures += auditTranslationOutsideClicks()
         failures += auditAnnotationPreferences()
         failures += auditPolylineInput()
         failures += auditToolbarSymbols()
@@ -530,6 +531,52 @@ enum DebugSettingsPersistenceAudit {
         while closes == 0 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         return closes == 1 && !panel.isVisible && translation.window == nil
             ? [] : ["Translation needs a second click to close after losing app focus"]
+    }
+
+    /// 不发送桌面鼠标事件。应用从未获得焦点时，不能依赖任何失焦通知。
+    private static func auditTranslationOutsideClicks() -> [String] {
+        for sentence in [false, true] {
+            let translation = TextTranslateWindowController()
+            var click: ((TimeInterval) -> Void)?
+            var closes = 0, watches = 0
+            translation.observeExternalClicks = { handler in
+                watches += 1
+                click = handler
+                return { watches -= 1; click = nil }
+            }
+            translation.onWindowClosed = { closes += 1 }
+            if sentence { translation.debugPrepareParallelForAudit() }
+            else { translation.debugPrepareForAudit() }
+            guard let panel = translation.window else { return ["Missing click fixture"] }
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.orderFront(nil)
+            defer { if panel.isVisible { panel.close() } }
+            translation.isPinned = false
+            translation.syncOutsideClickMonitor()
+            guard let first = click, watches == 1 else { return ["Missing outside click monitor"] }
+            translation.isPinned = true
+            translation.syncOutsideClickMonitor()
+            first(ProcessInfo.processInfo.systemUptime)
+            guard panel.isVisible, watches == 0 else { return ["Pinned window still monitoring clicks"] }
+            translation.isPinned = false
+            translation.syncOutsideClickMonitor()
+            translation.syncOutsideClickMonitor()
+            guard let current = click, watches == 1 else { return ["Duplicate or missing click monitor"] }
+            first(ProcessInfo.processInfo.systemUptime)
+            current(0)
+            translation.isSuppressingAutoClose = true
+            current(ProcessInfo.processInfo.systemUptime)
+            translation.isSuppressingAutoClose = false
+            guard panel.isVisible, closes == 0 else { return ["Stale or suppressed click dismissed translation"] }
+            if sentence { translation.scheduleStreamingRelayout() }
+            current(ProcessInfo.processInfo.systemUptime)
+            current(ProcessInfo.processInfo.systemUptime)
+            guard closes == 1, !panel.isVisible, translation.window == nil, watches == 0 else {
+                return ["First outside click must immediately close the inactive panel and remove its monitor"]
+            }
+        }
+        return []
     }
 
     /// 只给离屏测试进程发送应用通知。失去键盘焦点与离开应用要分开测试。
