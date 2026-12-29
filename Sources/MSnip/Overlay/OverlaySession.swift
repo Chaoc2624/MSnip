@@ -66,6 +66,7 @@ final class OverlaySession {
         snapshots: [ScreenSnapshot],
         regionDetector: RegionDetector,
         annotationSettings: AnnotationSettings,
+        captureTool: CaptureToolPreference,
         colorCopyFormat: ColorCopyFormat,
         showShortcutTips: Bool,
         pinHint: String,
@@ -105,6 +106,7 @@ final class OverlaySession {
             view.toolbar.translateAutoOpenDualPane = translateAutoOpenDualPane
             view.saveFolderOptions = saveFolderOptions
             view.quickLaunchMode = launchMode
+            view.captureTool = captureTool
             view.canvasKeyMap = canvasKeyMap
             view.activePinCombo = activePinCombo
             view.ocrPresentation = ocrPresentation

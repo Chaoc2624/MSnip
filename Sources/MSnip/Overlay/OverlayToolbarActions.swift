@@ -21,6 +21,7 @@ extension OverlayView {
                 selectedObjectIndex = nil
             }
             activeTool = tool
+            annotationSettings.select(tool)
             updateToolbarLayout()
         case .toggleTextCapsule, .selectArrowStyle, .togglePolyline, .toggleDashed, .selectShapeStyle, .selectColor, .selectStroke:
             if case .selectColor = action { eyedropperActive = false }

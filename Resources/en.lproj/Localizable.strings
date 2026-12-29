@@ -209,6 +209,11 @@
 "仅窗口" = "Windows only";
 "窗口与控件" = "Windows & controls";
 "「仅窗口」忽略窗口内的按钮和面板。三种模式都能拖拽框选。截图时按「开 / 关自动识别」（默认 U）可临时切换。" = "“Windows only” ignores buttons and panels inside windows. Drag to select an area in any mode. Use the auto-detect shortcut (U by default) to toggle detection for this capture.";
+"框选后默认工具" = "Default tool after selection";
+"无（默认）" = "None (default)";
+"上次使用的工具" = "Last used tool";
+"步骤序号 (7)" = "Steps (7)";
+"选好截图区域后自动启用标注工具。按住空格键拖动可移动选区。" = "Choose an annotation tool to activate after selecting a capture area. Hold Space and drag to move the selection.";
 "截图保存位置" = "Save location";
 "更改" = "Change";
 "打开" = "Open";

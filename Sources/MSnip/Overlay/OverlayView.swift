@@ -169,12 +169,12 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var doc = AnnotationDocument()
     var polyline = PolylineDraft()
     let annotationSettings: AnnotationSettings
+    var captureTool: CaptureToolPreference = .none
     var style: AnnotationStyle
     var activeTool: ToolKind? {
         didSet {
             doubleClickCopyGuard.reset()
             if activeTool != oldValue { finishPolyline() }
-            annotationSettings.select(activeTool)
             toolbar.activeTool = activeTool
             syncMagnifierView()
         }
@@ -579,6 +579,8 @@ extension OverlayView {
     func clearSelectionFromSibling() {
         finishPolyline(cancel: true)
         cancelTextEditing()
+        // 启用默认工具时回到本屏按新选区重新选工具，否则延续原有的分屏选择。
+        if captureTool != .none { activeTool = nil }
         barcodeScanTask?.cancel(); barcodeScanTask = nil
         deactivateInPlaceTranslate()
         stopSnapGlide()

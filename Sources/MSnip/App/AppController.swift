@@ -465,6 +465,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 snapshots: snapshots,
                 regionDetector: regionDetector,
                 annotationSettings: self.annotationSettings,
+                captureTool: self.config.captureTool,
                 colorCopyFormat: self.config.colorCopyFormat,
                 showShortcutTips: self.config.showShortcutTips,
                 pinHint: pinCombo?.displayString ?? "",

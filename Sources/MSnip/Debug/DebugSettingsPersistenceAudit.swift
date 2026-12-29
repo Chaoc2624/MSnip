@@ -92,6 +92,33 @@ enum DebugSettingsPersistenceAudit {
             expect(control.selectedIndex == mode.rawValue, "Reload saved auto-detect mode")
             expectEvents(["app"], 0, "Save each auto-detect change exactly once")
         }
+        if let pill = settings.modeControls.captureToolPill {
+            let tools = CaptureToolPreference.choices
+            expect(appConfig.captureTool == .none && pill.selectedIndex == 0, "No capture tool by default")
+            for json in [#"{"lastTool":3}"#, #"{"captureTool":99}"#, #"{"captureTool":10}"#] {
+                let decoded = try? JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
+                expect(decoded?.captureTool == CaptureToolPreference.none, "Legacy or unsupported capture tools must remain off")
+            }
+            expect(GeekAccessibility.name(of: pill) == L("框选后默认工具") && pill.items == tools.map(\.title)
+                   && tools.contains(.lastUsed) && tools.contains(.fixed(.rect)) && !tools.contains(.fixed(.eraser)),
+                   "Wrong capture tool label or choices")
+            let original = appConfig.annotations
+            for (index, tool) in tools.enumerated() {
+                pill.onSelect?(index)
+                pill.onSelect?(index)
+                let data = try? JSONEncoder().encode(appConfig)
+                let saved = data.flatMap { try? JSONDecoder().decode(AppConfig.self, from: $0) }
+                expect(saved?.captureTool == tool && appConfig.annotations == original, "Capture tool must persist independently")
+                pill.selectedIndex = -1
+                settings.refreshGeneralPageUI()
+                expect(pill.selectedIndex == index && (pill.accessibilityValue() as? String) == tool.title,
+                       "Reload the selected capture tool")
+                expectEvents(index == 0 ? [] : ["app"], 0, "Only a changed capture tool should be saved")
+            }
+            pill.onSelect?(0)
+            expect(appConfig.captureTool == .none, "Allow disabling the capture tool")
+            expectEvents(["app"], 0, "Save the disabled capture tool once")
+        } else { failures.append("Missing capture tool menu") }
         for tab in TranslationSettingsWindow.SettingsTab.allCases {
             settings.switchTab(tab)
             settings.windowDidResignKey(event)
@@ -402,6 +429,7 @@ enum DebugSettingsPersistenceAudit {
         failures += auditTranslationSwitch()
         failures += auditTranslationOutsideClicks()
         failures += auditAnnotationPreferences()
+        failures += auditCaptureTool()
         failures += auditPolylineInput()
         failures += auditToolbarSymbols()
         return failures

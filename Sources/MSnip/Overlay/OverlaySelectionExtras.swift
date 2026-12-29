@@ -353,7 +353,7 @@ extension OverlayView {
             return
         }
         deactivateInPlaceTranslate()
-        selection = hit.localRect
+        selectCaptureRegion(hit.localRect)
         ToastHUD.show(message: L("已对齐窗口：%@（⌥+点击可直出透明阴影图）", hit.ownerName.isEmpty ? L("当前窗口") : hit.ownerName), logFailure: false)
     }
 }

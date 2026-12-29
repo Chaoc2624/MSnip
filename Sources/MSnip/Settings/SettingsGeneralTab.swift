@@ -7,7 +7,7 @@ import MSnipCore
 final class GeneralModeControls {
     var exportFmtPill: GeekDropdownPill?; var export1xSwitch: GeekToggleSwitch?; var terminalAdaptSwitch: GeekToggleSwitch?
     var appearanceSegment: GeekSegmentControl?; var surfaceStyleSegment: GeekSegmentControl?
-    var languagePill: GeekDropdownPill?; var themeToggleBtn: GeekButton?
+    var captureToolPill: GeekDropdownPill?; var languagePill: GeekDropdownPill?; var themeToggleBtn: GeekButton?
     var gifPresetSegment: GeekSegmentControl?; var mp4ResSegment: GeekSegmentControl?
     var mp4FpsSegment: GeekSegmentControl?; var mp4AudioModeSegment: GeekSegmentControl?
     var recordCursorSwitch: GeekToggleSwitch?; var recordAudioSwitch: GeekToggleSwitch?; var recordMicSwitch: GeekToggleSwitch?
@@ -15,7 +15,7 @@ final class GeneralModeControls {
     var extra = GeneralExtraControls()
 }
 
-/// 设置窗口「通用」标签页（基础设置、识字与翻译面板模式、导出格式与钥匙串密钥加密、系统权限状态）
+/// 设置窗口「通用」标签页
 extension TranslationSettingsWindow {
     func buildGeneralPage(in page: GeekFlippedView) {
         let cardX: CGFloat = 28, cardW = page.bounds.width - 56, insetX: CGFloat = 16
@@ -27,14 +27,12 @@ extension TranslationSettingsWindow {
         let content = GeekFlippedView(frame: NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: 860))
         content.autoresizingMask = [.width]
         scroll.documentView = content; page.addSubview(scroll)
-        var y: CGFloat = 18
 
         // 1) 系统权限（录屏、辅助功能及按需展示的升级免重授权限入口）
-        let permCard = buildPermissionsCard(y: y, cardX: cardX, cardW: cardW, in: content)
+        let permCard = buildPermissionsCard(y: 18, cardX: cardX, cardW: cardW, in: content)
 
-        // 2) 基础（8 行：外观模式、界面质感、自动识别、界面语言、开机自启、菜单栏图标、快捷键提示、保存位置）
-        y = permCard.frame.maxY + sectionGap
-        let baseCard = makeSettingsCard(title: L("基础"), rows: 8, y: y, cardX: cardX, cardW: cardW, in: content)
+        // 2) 基础
+        let baseCard = makeSettingsCard(title: L("基础"), rows: 9, y: permCard.frame.maxY + sectionGap, cardX: cardX, cardW: cardW, in: content)
 
         modeControls.appearanceSegment = addSegmentRow(
             L("外观模式"), row: 0, width: 276, items: AppAppearanceMode.allCases.map(\.title),
@@ -60,8 +58,18 @@ extension TranslationSettingsWindow {
                 cfg.autoSnapMode = mode; return true
             }
         )
+        let dropdownWidth: CGFloat = 160
+        let tools = CaptureToolPreference.choices
+        modeControls.captureToolPill = addDropdownRow(
+            L("框选后默认工具"), row: 3, width: dropdownWidth, symbol: "pencil", items: tools.map(\.title),
+            tip: L("选好截图区域后自动启用标注工具。按住空格键拖动可移动选区。"), in: baseCard,
+            onSelect: bindIndexedConfig { cfg, idx in
+                guard tools.indices.contains(idx), cfg.captureTool != tools[idx] else { return false }
+                cfg.captureTool = tools[idx]; return true
+            }
+        )
         modeControls.languagePill = addDropdownRow(
-            L("界面语言"), row: 3, width: 160, symbol: "globe", items: MSnipInterfaceLanguage.allCases.map(\.nativeName),
+            L("界面语言"), row: 4, width: dropdownWidth, symbol: "globe", items: MSnipInterfaceLanguage.allCases.map(\.nativeName),
             tip: L("切换 MSnip 的界面语言（重启后生效）；「跟随系统」时按 macOS 首选语言自动选择"), in: baseCard
         ) { idx in
             let all = MSnipInterfaceLanguage.allCases
@@ -71,15 +79,16 @@ extension TranslationSettingsWindow {
                 MSnipRelauncher.relaunch(arguments: ["--settings"])
             }
         }
-        loginSwitch = addSwitchRow(L("开机自动启动"), row: 4, in: baseCard) { on in _ = LaunchAtLoginManager.setEnabled(on) }
+        loginSwitch = addSwitchRow(L("开机自动启动"), row: 5, in: baseCard) { on in _ = LaunchAtLoginManager.setEnabled(on) }
         menuBarIconSwitch = addBoolSwitchRow(
-            L("在菜单栏中显示"), row: 5, isOn: true,
+            L("在菜单栏中显示"), row: 6, isOn: true,
             tip: L("隐藏后快捷键仍然有效；在启动台或访达中再次打开 MSnip 即可回到设置"), in: baseCard, \.showMenuBarIcon
         )
-        tipsSwitch = addBoolSwitchRow(L("截图时显示快捷键提示"), row: 6, in: baseCard, \.showShortcutTips)
+        tipsSwitch = addBoolSwitchRow(L("截图时显示快捷键提示"), row: 7, in: baseCard, \.showShortcutTips)
 
-        baseCard.addHairline(atY: rowH * 7)
-        addRowLabel(L("截图保存位置"), y: rowH * 7, height: rowH, in: baseCard)
+        let saveY = baseCard.bounds.height - rowH
+        baseCard.addHairline(atY: saveY)
+        addRowLabel(L("截图保存位置"), y: saveY, height: rowH, in: baseCard)
         let chooseBtn = GeekButton(title: L("更改"), style: .subtle)
         let openDirBtn = GeekButton(title: L("打开"), style: .subtle)
         let openW = openDirBtn.widthFitting(atLeast: 56), chooseW = chooseBtn.widthFitting(atLeast: 56)
@@ -89,26 +98,24 @@ extension TranslationSettingsWindow {
         saveDirPathLabel.usesSingleLineMode = true
         saveDirPathLabel.cell?.truncatesLastVisibleLine = true
         saveDirPathLabel.toolTip = "~/Pictures/MSnip"
-        GeekTheme.placeCentered(saveDirPathLabel, x: 124, width: max(80, chooseX - 124 - 14), centerY: rowH * 7 + rowH * 0.5)
+        GeekTheme.placeCentered(saveDirPathLabel, x: 124, width: max(80, chooseX - 124 - 14), centerY: saveY + rowH * 0.5)
         saveDirPathLabel.autoresizingMask = [.width]
         baseCard.addSubview(saveDirPathLabel)
 
-        chooseBtn.frame = NSRect(x: chooseX, y: rowH * 7 + segY, width: chooseW, height: segH)
+        chooseBtn.frame = NSRect(x: chooseX, y: saveY + segY, width: chooseW, height: segH)
         chooseBtn.autoresizingMask = [.minXMargin]
         chooseBtn.onClick = { [weak self] in self?.chooseQuickSaveDirectory() }
         baseCard.addSubview(chooseBtn)
 
-        openDirBtn.frame = NSRect(x: openX, y: rowH * 7 + segY, width: openW, height: segH)
+        openDirBtn.frame = NSRect(x: openX, y: saveY + segY, width: openW, height: segH)
         openDirBtn.autoresizingMask = [.minXMargin]
         openDirBtn.onClick = { [weak self] in
             NSWorkspace.shared.open(ClipboardAndSave.resolveQuickSaveDirectory(preferred: self?.appConfigProvider?().lastSaveDirectory))
         }
         baseCard.addSubview(openDirBtn)
 
-        // 3) 格式与安全（4 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页。
-        // 取色格式在截图放大镜里按 Tab 切换、录屏格式在录屏控制栏切换，都会记住上次的选择，这里不再重复）
-        y = baseCard.frame.maxY + sectionGap
-        let fmtCard = makeSettingsCard(title: L("格式与安全"), rows: 4, y: y, cardX: cardX, cardW: cardW, in: content)
+        // 3) 格式与安全（取色和录屏格式分别在截图放大镜和录屏控制栏切换）
+        let fmtCard = makeSettingsCard(title: L("格式与安全"), rows: 4, y: baseCard.frame.maxY + sectionGap, cardX: cardX, cardW: cardW, in: content)
 
         let supportedFmts = CaptureExportFormat.supportedFormats
         modeControls.exportFmtPill = addDropdownRow(
@@ -156,6 +163,7 @@ extension TranslationSettingsWindow {
         menuBarIconSwitch?.isOn = cfg.showMenuBarIcon
         tipsSwitch.isOn = cfg.showShortcutTips
         autoSnapSegment.selectedIndex = cfg.autoSnapMode.rawValue
+        modeControls.captureToolPill?.selectedIndex = CaptureToolPreference.choices.firstIndex(of: cfg.captureTool) ?? 0
         modeControls.languagePill?.selectedIndex = MSnipInterfaceLanguage.allCases.firstIndex(of: .current()) ?? 0
         keychainSwitch?.isOn = draft.preferKeychainStorage
         let supportedFmts = CaptureExportFormat.supportedFormats
@@ -261,16 +269,9 @@ extension TranslationSettingsWindow {
         displayTitle: String? = nil, tip: String? = nil, in card: GeekCardView,
         onCustomClick: @escaping (NSView) -> Void
     ) -> GeekDropdownPill {
-        let y = 44 * CGFloat(row)
-        if row > 0 { card.addHairline(atY: y) }
-        addRowLabel(title, y: y, height: 44, in: card, toolTip: tip)
-        let pill = GeekDropdownPill(symbol: symbol, items: [])
-        pill.helpText = tip
+        let pill = addDropdownRow(title, row: row, width: width, symbol: symbol, items: [], tip: tip, in: card, onSelect: nil)
         if let displayTitle { pill.customDisplayTitle = displayTitle }
-        pill.frame = NSRect(x: card.bounds.width - 16 - width, y: y + 8, width: width, height: 28)
-        pill.autoresizingMask = [.minXMargin]
         pill.onCustomClick = onCustomClick
-        card.addSubview(pill)
         return pill
     }
 
@@ -376,7 +377,7 @@ extension TranslationSettingsWindow {
     func addDropdownRow(
         _ title: String, row: Int, width: CGFloat, symbol: String? = nil, items: [String],
         selectedIndex: Int = 0, tip: String? = nil, in card: GeekCardView,
-        onSelect: @escaping (Int) -> Void
+        onSelect: ((Int) -> Void)?
     ) -> GeekDropdownPill {
         let y = 44 * CGFloat(row)
         if row > 0 { card.addHairline(atY: y) }

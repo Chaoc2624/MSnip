@@ -3,6 +3,103 @@ import AppKit
 import MSnipCore
 
 extension DebugSettingsPersistenceAudit {
+    static func auditCaptureTool() -> [String] {
+        guard let screen = NSScreen.main, let image = DebugSettingsSnapshot.sampleImage(width: 480, height: 340)
+        else { return ["Missing capture tool fixture"] }
+        let region = CGRect(x: 40, y: 40, width: 340, height: 200)
+        let window = WindowSnapshotItem(windowID: 1, ownerPID: getpid(), ownerName: "Test",
+            globalBounds: region.offsetBy(dx: screen.frame.minX, dy: 0), layer: 0)
+        let detector = RegionDetector(windows: [window], chrome: .empty, primaryScreenHeight: screen.frame.maxY,
+                                      snapMode: .windowOnly)
+        let prefs = AnnotationSettings()
+        prefs.select(.ellipse)
+        let view = OverlayView(snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
+            regionDetector: detector, annotationSettings: prefs, colorCopyFormat: .hex,
+            showShortcutTips: false, lastHistorySelection: region, pinHint: "")
+        defer { view.barcodeScanTask?.cancel(); detector.cancelBackgroundWork() }
+        func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
+            let event = NSEvent.mouseEvent(with: type, location: view.convert(CGPoint(x: x, y: y), to: nil),
+                modifierFlags: [], timestamp: 1, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: event)
+            case .leftMouseDragged: view.mouseDragged(with: event)
+            default: view.mouseUp(with: event)
+            }
+        }
+        func key(_ code: UInt16, command: Bool = false, up: Bool = false) {
+            let event = NSEvent.keyEvent(with: up ? .keyUp : .keyDown, location: .zero, modifierFlags: command ? .command : [],
+                timestamp: 1, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code)!
+            if up { view.keyUp(with: event) } else { view.keyDown(with: event) }
+        }
+        func drag(_ x: CGFloat, _ y: CGFloat, to endX: CGFloat, _ endY: CGFloat) {
+            mouse(.leftMouseDown, x, y)
+            mouse(.leftMouseDragged, endX, endY)
+            mouse(.leftMouseUp, endX, endY)
+        }
+        func clickWindow() { mouse(.leftMouseDown, 90, 90); mouse(.leftMouseUp, 90, 90) }
+
+        clickWindow()
+        guard view.selection == region, view.activeTool == nil else { return ["New captures must start without a tool"] }
+        view.clearSelectionFromSibling()
+        view.captureTool = .fixed(.rect)
+        drag(40, 40, to: 45, 110)
+        guard view.selection == nil, view.activeTool == nil else { return ["Invalid drag activated a tool"] }
+        mouse(.leftMouseDown, 40, 40)
+        mouse(.leftMouseDragged, 380, 240)
+        guard view.activeTool == nil else { return ["Tool activated before mouse up"] }
+        mouse(.leftMouseUp, 380, 240)
+        guard view.selection == region, view.activeTool == .rect, view.toolbar.activeTool == .rect,
+              !view.subbar.isHidden, view.subbar.activeTool == .rect,
+              prefs.value.lastTool == .ellipse, prefs.value.tools.shape == .ellipse
+        else { return ["Capture default did not sync both bars or overwrote editor preferences"] }
+        key(49) // 空格拖动仍可调框。
+        drag(90, 90, to: 100, 100)
+        key(49, up: true)
+        guard view.selection == region.offsetBy(dx: 10, dy: 10), view.doc.isEmpty, view.activeTool == .rect
+        else { return ["Space-drag drew an annotation"] }
+        key(53)
+        drag(390, 250, to: 400, 260)
+        guard view.activeTool == nil, view.selection?.maxX == 400, prefs.value.lastTool == .ellipse
+        else { return ["Resizing reactivated the dismissed tool"] }
+        view.clearSelectionFromSibling()
+        clickWindow()
+        drag(90, 90, to: 210, 160)
+        guard view.doc.objects.first?.sourceTool == .rect, prefs.value.lastTool == .rect,
+              prefs.value.tools.shape == .rect else { return ["Snap did not allow drawing immediately"] }
+        view.handleToolbarAction(.selectTool(.solidRedaction))
+        view.clearSelectionFromSibling()
+        view.captureTool = .lastUsed
+        clickWindow()
+        guard view.activeTool == .solidRedaction else { return ["Last used tool lost on a new selection"] }
+        guard view.captureTool.resolved(lastTool: nil) == nil, view.captureTool.resolved(lastTool: .eraser) == nil
+        else { return ["A blank canvas must not activate an unavailable tool"] }
+        view.clearSelectionFromSibling()
+        view.captureTool = .fixed(.rect)
+        key(14) // E 恢复上次选区
+        guard view.selection == region, view.activeTool == .rect else { return ["Restored area lost the fixed tool"] }
+        view.clearSelectionFromSibling()
+        key(0, command: true)
+        guard view.selection == view.bounds, view.activeTool == .rect else { return ["Select all lost the fixed tool"] }
+        view.clearSelectionFromSibling()
+        key(0) // 框选前按 A 预选箭头。
+        clickWindow()
+        guard view.activeTool == .arrow, prefs.value.lastTool == .arrow
+        else { return ["Capture default replaced an explicit tool"] }
+        view.clearSelectionFromSibling()
+        view.setRecordingMode(true, notifySiblings: false)
+        clickWindow()
+        guard view.activeTool == nil, view.subbar.isHidden else { return ["Recording activated a capture tool"] }
+        view.clearSelectionFromSibling()
+        view.setRecordingMode(false, notifySiblings: false)
+        view.quickLaunchMode = .quickLongShot
+        var started = false
+        view.onStartLongShot = { _, rect, _ in started = rect == region }
+        clickWindow()
+        guard started, view.activeTool == nil else { return ["Capture tool interfered with quick launch"] }
+        return []
+    }
+
     static func auditPolylineInput() -> [String] {
         guard let image = DebugSettingsSnapshot.sampleImage(width: 480, height: 340), let screen = NSScreen.main
         else { return ["Missing polyline fixture"] }

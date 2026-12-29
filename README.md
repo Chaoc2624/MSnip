@@ -231,7 +231,8 @@ MSnip uses Swift and native macOS frameworks with no third-party dependencies. I
 **Markup tips**
 
 - Select Line or Arrow and turn on polyline mode in the style bar. Click to start and add corners. Double-click or press `Return` to finish. Use `⌘Z` or `Delete` to remove the last point and `Esc` to discard the draft. Drag to draw a single segment.
-- Captures, pins, and image editors share colors and styles. MSnip remembers line width, text size, and redaction size separately. New captures start with the selection ready to adjust.
+- In **Settings → General → Default tool after selection**, pick a tool such as Rectangle or reuse the last tool. The default is **None**, so you can drag to move the selection. With a tool active, hold `Space` and drag to move it.
+- Captures, pins, and image editors share colors and styles. MSnip remembers line width, text size, and redaction size separately.
 - Choose **Solid redaction** in the Mosaic style bar. Pick black, white, or a custom color, then drag a box or click **Redact**. Copying or saving replaces the original pixels inside each box. Check the coverage before sharing, since automatic detection can miss sensitive details.
 
 <a id="install"></a>

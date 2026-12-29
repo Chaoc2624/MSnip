@@ -1,6 +1,39 @@
 import AppKit
 import MSnipCore
 
+/// 仅用于普通截图的新选区。空白画布没有可擦除的标注。
+enum CaptureToolPreference: Equatable {
+    case none, lastUsed, fixed(ToolKind)
+
+    static let choices: [Self] = [.none, .lastUsed] + ToolKind.allCases.filter { $0 != .eraser }.map(Self.fixed)
+
+    // 固定工具与 lastTool 共用稳定编号，不能保存菜单下标（文字的编号为 0）。
+    var storedValue: Int {
+        switch self {
+        case .none: -1
+        case .lastUsed: -2
+        case .fixed(let tool): tool.rawValue
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .none: L("无（默认）")
+        case .lastUsed: L("上次使用的工具")
+        case .fixed(.step): L("步骤序号 (7)")
+        case .fixed(let tool): tool.title
+        }
+    }
+
+    func resolved(lastTool: ToolKind?) -> ToolKind? {
+        switch self {
+        case .none: nil
+        case .lastUsed: lastTool == .eraser ? nil : lastTool
+        case .fixed(let tool): tool
+        }
+    }
+}
+
 /// 同组图标恢复最后一次明确选择的工具，不从选中的旧图形推断。
 struct AnnotationToolChoices: Equatable {
     var shape: ToolKind = .rect
