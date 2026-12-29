@@ -94,7 +94,7 @@ package final class InputEventTap {
     package enum Kind: String { case hotKey, editor, longShot }
     package typealias Receiver = @MainActor (CGEventType, CGEvent) -> Bool
     package typealias Port = (resume: () -> Bool, close: () -> Void)
-    package typealias Install = @MainActor (CGEventMask, @escaping Receiver) -> Port?
+    package typealias Install = @MainActor (CGEventMask, CGEventTapOptions, @escaping Receiver) -> Port?
 
     private let kind: Kind
     private let access: InputEventAccess?
@@ -114,9 +114,9 @@ package final class InputEventTap {
 
     deinit { stop() }
 
-    @MainActor private var authorized: Bool {
+    @MainActor private func authorized(for options: CGEventTapOptions) -> Bool {
         let gate = access ?? .shared
-        return kind == .editor ? gate.canListen : gate.canPost
+        return options == .listenOnly ? gate.canListen : gate.canPost
     }
 
     package func stop() {
@@ -140,11 +140,14 @@ package final class InputEventTap {
     }
 
     @MainActor @discardableResult
-    package func start(mask: CGEventMask, beforeResume: @escaping @MainActor () -> Void = {},
+    package func start(mask: CGEventMask, listenOnly: Bool = false,
+                       beforeResume: @escaping @MainActor () -> Void = {},
                        onFallback: @escaping @MainActor () -> Void = {},
                        handle: @escaping Receiver) -> Bool {
         stop()
-        guard !isSuspended, authorized else { return false }
+        // 快捷键绑定可在两次注册之间改变。安装、运行中复核和超时恢复共用本次的监听方式。
+        let options: CGEventTapOptions = kind == .editor || listenOnly ? .listenOnly : .defaultTap
+        guard !isSuspended, authorized(for: options) else { return false }
         nextAccessCheck = 0
         let current = generation
         let receive: Receiver = { [weak self] type, event in
@@ -155,7 +158,7 @@ package final class InputEventTap {
                 self.isActive = false
                 runOnMain { [weak self] in
                     guard let self, self.generation == current, let port = self.port else { return }
-                    if retry && !self.isSuspended && self.authorized {
+                    if retry && !self.isSuspended && self.authorized(for: options) {
                         // 停用期间可能错过松开事件。结束旧手势时会话本身也可能被关闭。
                         beforeResume()
                         guard self.generation == current else { return }
@@ -182,16 +185,17 @@ package final class InputEventTap {
                 self.enqueueIfCurrent { [weak self] in
                     guard let self else { return }
                     self.nextAccessCheck = ProcessInfo.processInfo.systemUptime + 2
-                    guard !self.authorized else { return }
+                    guard !self.authorized(for: options) else { return }
                     MSnipLog.warning(.permission, "\(self.kind.rawValue) event tap lost access")
                     self.stop()
                     onFallback()
                 }
             }
-            return handle(type, event)
+            let consumed = handle(type, event)
+            return options == .defaultTap && consumed
         }
-        if let install { port = install(mask, receive) }
-        else { port = systemPort(mask: mask, receive: receive) }
+        if let install { port = install(mask, options, receive) }
+        else { port = systemPort(mask: mask, options: options, receive: receive) }
         isActive = port != nil
         return isActive
     }
@@ -201,12 +205,12 @@ package final class InputEventTap {
         init(_ receive: @escaping Receiver) { self.receive = receive }
     }
 
-    @MainActor private func systemPort(mask: CGEventMask, receive: @escaping Receiver) -> Port? {
+    @MainActor private func systemPort(mask: CGEventMask, options: CGEventTapOptions, receive: @escaping Receiver) -> Port? {
         let callback = Callback(receive)
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: kind == .longShot ? .tailAppendEventTap : .headInsertEventTap,
-            options: kind == .editor ? .listenOnly : .defaultTap,
+            options: options,
             eventsOfInterest: mask, callback: { _, type, event, info in
                 guard let info else { return Unmanaged.passUnretained(event) }
                 let callback = Unmanaged<Callback>.fromOpaque(info).takeUnretainedValue()

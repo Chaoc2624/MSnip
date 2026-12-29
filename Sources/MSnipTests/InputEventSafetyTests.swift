@@ -31,6 +31,7 @@ func testInputEventSafety() {
         testTapFallback()
         testTapResume()
         testSilentRevocation()
+        testReadOnlyHotKeyTap()
         testEditorTapDelivery()
         testApplicationReplacement(.replaceBundle)
         testApplicationReplacement(.replaceExecutable)
@@ -38,11 +39,50 @@ func testInputEventSafety() {
     }
 }
 
+/// 同一监听器会随热键配置切换模式。用假端口核对安装选项和恢复时查询的权限。
+@MainActor
+private func testReadOnlyHotKeyTap() {
+    var trusted = true, postChecks = 0, handled = 0, resumed = 0, fallbacks = 0
+    var receive: InputEventTap.Receiver?
+    var installed: [CGEventTapOptions] = []
+    let gate = InputEventAccess(accessibility: { trusted }, postEvents: { postChecks += 1; return false })
+    let tap = InputEventTap(.hotKey, access: gate) { _, options, callback in
+        installed.append(options)
+        receive = callback
+        return (resume: { resumed += 1; return true }, close: { receive = nil })
+    }
+    func startReadOnly() -> Bool {
+        tap.start(mask: 1, listenOnly: true, onFallback: { fallbacks += 1 }) { _, _ in
+            handled += 1
+            return true  // 即使处理器误报消费，只读端口仍须放行。
+        }
+    }
+    let key = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true)!
+    check(startReadOnly() && installed == [.listenOnly], "缺少模拟输入权限仍可安装只读热键监听")
+    check(receive?(.keyDown, key) == false && handled == 1, "只读热键监听不得拦截按键")
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+    check(tap.isActive && postChecks == 0, "只读监听启动和异步复核均无需 PostEvent")
+    _ = receive?(.tapDisabledByTimeout, key)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+    check(tap.isActive && resumed == 1 && fallbacks == 0 && postChecks == 0, "超时后只按只读权限恢复")
+    let stale = receive
+    check(!tap.start(mask: 1) { _, _ in true } && postChecks == 1 && receive == nil,
+          "切回主动接管时必须重新核对 PostEvent")
+    check(startReadOnly() && installed == [.listenOnly, .listenOnly], "撤销主动接管后可再次只读监听")
+    check(stale?(.keyDown, key) == false && handled == 1, "旧回调不得交付给新的只读监听")
+    trusted = false
+    _ = receive?(.keyDown, key)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+    check(!tap.isActive && fallbacks == 1 && receive == nil && !startReadOnly(),
+          "失去监听权限后必须卸载，不能重新挂载")
+}
+
 @MainActor
 private func testEditorTapDelivery() {
     var receive: InputEventTap.Receiver?
     let access = InputEventAccess(accessibility: { true }, postEvents: { false })
-    let tap = InputEventTap(.editor, access: access) { _, receiver in
+    let tap = InputEventTap(.editor, access: access) { _, options, receiver in
+        check(options == .listenOnly, "编辑器始终使用只读监听")
         receive = receiver
         return (resume: { true }, close: { receive = nil })
     }
@@ -72,7 +112,7 @@ private func testSilentRevocation() {
     var allowed = true, fallback = false, checks = 0
     var receive: InputEventTap.Receiver?
     let gate = InputEventAccess(accessibility: { true }, postEvents: { checks += 1; return allowed })
-    let tap = InputEventTap(.hotKey, access: gate) { _, receiver in
+    let tap = InputEventTap(.hotKey, access: gate) { _, _, receiver in
         receive = receiver
         return (resume: { true }, close: {})
     }
@@ -99,7 +139,7 @@ private func testApplicationReplacement(_ update: ApplicationUpdate) {
         try Data("old".utf8).write(to: binary)
         let access = InputEventAccess(accessibility: { true }, postEvents: { true })
         var listening = false
-        let tap = InputEventTap(.hotKey, access: access) { _, _ in
+        let tap = InputEventTap(.hotKey, access: access) { _, _, _ in
             listening = true
             return (resume: { true }, close: { listening = false })
         }
@@ -125,6 +165,7 @@ private func testApplicationReplacement(_ update: ApplicationUpdate) {
         while !stopped && Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         check(stopped && !access.canListen && !access.canPost, "覆盖安装后旧进程要停止监听和模拟输入")
         check(!listening && !tap.start(mask: 1) { _, _ in false }, "覆盖后刷新设置不能重新挂载旧监听")
+        check(!tap.start(mask: 1, listenOnly: true) { _, _ in false }, "覆盖后也不能重新挂载只读热键")
         check(!access.post { check(false, "换包后不能迟到补贴") }, "外部更新后拒绝旧进程的新请求")
     } catch {
         check(false, "准备换包测试失败 \(error)")
@@ -136,7 +177,7 @@ private func testTapResume() {
     let access = InputEventAccess(accessibility: { true }, postEvents: { true })
     var receive: InputEventTap.Receiver?
     var canResume = true
-    let tap = InputEventTap(.hotKey, access: access) { _, receiver in
+    let tap = InputEventTap(.hotKey, access: access) { _, _, receiver in
         receive = receiver
         return (resume: { canResume }, close: {})
     }
@@ -175,7 +216,8 @@ private func testTapFallback() {
     let access = InputEventAccess(accessibility: { true }, postEvents: { allowed })
     var receive: InputEventTap.Receiver?
     var listening = false
-    let tap = InputEventTap(.hotKey, access: access) { _, receiver in
+    let tap = InputEventTap(.hotKey, access: access) { _, options, receiver in
+        check(options == .defaultTap, "需要拦截时应保留主动监听")
         receive = receiver
         listening = true
         return (resume: { listening = true; return true }, close: { listening = false })

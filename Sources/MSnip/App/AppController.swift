@@ -175,7 +175,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         let settings = settingsSlot.loaded
         // Tap 回退时管理器已完成常规注册，不能再次解绑并抢占相同组合键。
         if reason != .tapFallback, settings?.isRecordingHotKey != true, settings?.shortcutAudit.liveDetective.isListening != true {
-            hotKeyManager.apply(config: config, allowTap: current.post)
+            let policy: HotKeyManager.TapPolicy = current.post ? .automatic : (current.listen ? .listenOnly : .disabled)
+            hotKeyManager.apply(config: config, tapPolicy: policy)
         }
         syncSelectionBubble()
         rebuildMenu()

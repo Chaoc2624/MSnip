@@ -22,7 +22,7 @@ final class HotKeyDelivery {
 /// 双模全局快捷键管理器（同时原生支持单次快捷键、双击修饰键 `⌘⌘ / ⌥⌥` 与双击组合键 `⌘C ×2`）：
 /// - 单次常规模式：零权限、零开销的 Carbon `RegisterEventHotKey`；
 /// - 强制优先接管模式 / 双击组合键：`CGEventTap` 监听（双击组合键放行首击不干扰正常复制，仅在连按第二击时触发动作）；
-/// - 双击单修饰键（未授辅助功能时自动回退）：通过零权限 `NSEvent` 全局/本地 `flagsChanged` 监听修饰键连按。
+/// - 只有双击修饰键需要监听时使用只读 `CGEventTap`，不可用时回退到 `NSEvent`。
 final class HotKeyManager {
     private static let signature: OSType = 0x4D53_4E50 // 'MSNP'
 
@@ -60,9 +60,11 @@ final class HotKeyManager {
         }
     }
 
-    /// 根据当前配置注册或卸载全部已启用的全局热键
+    /// 权限刷新只能收窄可用范围。实际安装时由 InputEventTap 再核对相应权限。
+    enum TapPolicy { case automatic, listenOnly, disabled }
+
     @MainActor
-    func apply(config: AppConfig, allowTap: Bool = true) {
+    func apply(config: AppConfig, tapPolicy: TapPolicy = .automatic) {
         unregisterAll()
         if !config.hotKeysEnabled || (config.forcePriorityHotKeys && !lastPriority) {
             priorityTap.tap.resetSuspension()
@@ -90,16 +92,17 @@ final class HotKeyManager {
         let wantsTap = !prioritySingleMap.isEmpty || !doubleModifierMap.isEmpty || !doubleComboMap.isEmpty
         var tapStarted = false
         if wantsTap {
-            tapStarted = allowTap && priorityTap.start(
+            tapStarted = tapPolicy != .disabled && priorityTap.start(
                 prioritySingles: prioritySingleMap,
                 doubleModifiers: doubleModifierMap,
-                doubleCombos: doubleComboMap
+                doubleCombos: doubleComboMap,
+                allowInterception: tapPolicy == .automatic
             ) { [weak self] in
                 // 仅当前这次注册能收到回退。重新应用时显式跳过 Tap，避免刚停用就尝试重建。
-                self?.apply(config: config, allowTap: false)
+                self?.apply(config: config, tapPolicy: .disabled)
                 self?.onTapFallback?()
             }
-            if tapStarted && config.forcePriorityHotKeys {
+            if tapStarted && config.forcePriorityHotKeys && !priorityTap.modifiersOnly {
                 isPriorityTapActive = true
             } else if !tapStarted && !isTapSuspended && config.forcePriorityHotKeys && !prioritySingleMap.isEmpty {
                 MSnipLog.warning(.hotkey, "Priority event tap unavailable; using Carbon hotkeys")
@@ -207,6 +210,7 @@ private final class HotKeyEventTapEngine {
     private var doubleModifiers: [KeyCombo: GlobalHotKeyAction] = [:]
     private var doubleCombos: [KeyCombo: GlobalHotKeyAction] = [:]
     private var detector = HotKeyDoubleTapDetector()
+    var modifiersOnly: Bool { prioritySingles.isEmpty && doubleCombos.isEmpty }
 
     init(tap: InputEventTap) { self.tap = tap }
 
@@ -216,19 +220,20 @@ private final class HotKeyEventTapEngine {
         prioritySingles: [KeyCombo: GlobalHotKeyAction],
         doubleModifiers: [KeyCombo: GlobalHotKeyAction],
         doubleCombos: [KeyCombo: GlobalHotKeyAction],
+        allowInterception: Bool,
         onFallback: @escaping @MainActor () -> Void
     ) -> Bool {
         stop()
         // 安全红线：永不接管系统强制退出 (⌥⌘Esc)
         let forceQuitCombo = KeyCombo(keyCode: UInt32(kVK_Escape), carbonModifiers: UInt32(optionKey | cmdKey))
-        var cleanSingles = prioritySingles
-        cleanSingles.removeValue(forKey: forceQuitCombo)
-        guard !cleanSingles.isEmpty || !doubleModifiers.isEmpty || !doubleCombos.isEmpty else { return false }
-
-        self.prioritySingles = cleanSingles
+        self.prioritySingles = prioritySingles
+        self.prioritySingles.removeValue(forKey: forceQuitCombo)
         self.doubleModifiers = doubleModifiers
         self.doubleCombos = doubleCombos
-        self.detector = HotKeyDoubleTapDetector()
+        guard modifiersOnly ? !doubleModifiers.isEmpty : allowInterception else {
+            stop()
+            return false
+        }
 
         let hasDouble = !doubleModifiers.isEmpty || !doubleCombos.isEmpty
         var mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
@@ -238,7 +243,7 @@ private final class HotKeyEventTapEngine {
             mask |= (1 << CGEventType.rightMouseDown.rawValue)
             mask |= (1 << CGEventType.otherMouseDown.rawValue)
         }
-        guard tap.start(mask: mask, beforeResume: { [weak self] in
+        guard tap.start(mask: mask, listenOnly: modifiersOnly, beforeResume: { [weak self] in
             self?.detector.cancelPending()
         }, onFallback: onFallback, handle: { [weak self] type, event in
             self?.handle(type, event) ?? false
@@ -274,6 +279,12 @@ private final class HotKeyEventTapEngine {
 
         // 跳过本应用合成的取词/粘贴按键，防止合成 ⌘C 与用户真实按键拼接触发双击
         if event.getIntegerValueField(.eventSourceUserData) == EditorPasteMonitor.syntheticPasteTag {
+            return false
+        }
+
+        // ⌘ 松开后再按 ⌘Space 不能算双击。只需知道有其他键按下，不解析键码或读取剪贴板。
+        if type == .keyDown && modifiersOnly {
+            detector.cancelPending()
             return false
         }
 
