@@ -1456,7 +1456,10 @@
 "箭头指示 (%@)" = "Arrow (%@)";
 "文字标注 (%@ · 拖拽可拉出引导线 · %@ 切胶囊底)" = "Text (%@ · drag for a callout leader · %@ label)";
 "步骤序号 ①②③ (%@ · 拖拽可拉出箭头)" = "Step numbers ①②③ (%@ · drag to add an arrow)";
-"马赛克 (%@) / 高斯毛玻璃 (⇧%@)" = "Mosaic (%@) / blur (⇧%@)";
+"马赛克 (%@) / 高斯毛玻璃 (⇧%@) / 纯色遮挡" = "Mosaic (%@) / blur (⇧%@) / solid redaction";
+"纯色遮挡" = "Solid redaction";
+"自定义遮挡颜色" = "Custom redaction color";
+"已选择" = "Selected";
 "橡皮擦：点击或涂抹擦除标注 (%@)" = "Eraser: click or brush over annotations (%@)";
 "撤销 (⌘Z)" = "Undo (⌘Z)";
 "重做 (⌘⇧Z)" = "Redo (⌘⇧Z)";

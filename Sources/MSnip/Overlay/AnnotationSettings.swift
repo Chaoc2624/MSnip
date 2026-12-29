@@ -11,7 +11,7 @@ struct AnnotationToolChoices: Equatable {
         switch tool {
         case .rect, .ellipse, .spotlight: shape = tool
         case .pen, .highlighter, .line: brush = tool
-        case .mosaic, .gaussianBlur: redaction = tool
+        case .mosaic, .gaussianBlur, .solidRedaction: redaction = tool
         default: break
         }
     }
@@ -46,11 +46,17 @@ final class AnnotationSettings {
         var editObject = true
         switch action {
         case .selectStroke(let step):
+            guard tool != .solidRedaction else { return }
             style.setSize(step, for: tool)
             saved.setSize(step, for: tool)
         case .selectColor(let color):
-            style.color = color
-            saved.color = color
+            if tool == .solidRedaction {
+                style.redactionColor = color
+                saved.redactionColor = style.redactionColor
+            } else {
+                style.color = color
+                saved.color = color
+            }
         case .toggleTextCapsule:
             style.textCapsule.toggle()
             saved.textCapsule = style.textCapsule
@@ -81,7 +87,9 @@ final class AnnotationSettings {
         document.modifyWithHistory(at: selected) { item in
             switch action {
             case .selectStroke: item.resize(like: style)
-            case .selectColor: item.style.color = style.color
+            case .selectColor:
+                if tool == .solidRedaction { item.style.redactionColor = style.redactionColor }
+                else { item.style.color = style.color }
             case .toggleTextCapsule:
                 item.style.textCapsule = style.textCapsule
                 item.resize(like: style)

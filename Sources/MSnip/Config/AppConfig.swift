@@ -60,7 +60,7 @@ struct AppConfig: Codable {
         case customCaptureCombo, customPinCombo, customOCRCombo
         case defaultColorIndex, defaultLineWidth, lastSaveDirectory, recentSaveDirectories
         case pickedColor, textSizeStep, redactionSizeStep, shapeStyle, dashed, polyline
-        case lastTool, shapeTool, brushTool, redactionTool
+        case lastTool, shapeTool, brushTool, redactionTool, redactionColor
         case colorCopyFormat, showShortcutTips, autoSnapEnabled, autoSnapMode, showMenuBarIcon, preferredRecordingFormat, recordInteractionHUD, recordingOptions, defaultTextCapsule, defaultArrowStyle
         case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane
         case selectionBubbleEnabled, selectionBubblePlacement, selectionBubbleCompactIcon, selectionBubbleActions, selectionBubbleActionOrder, selectionBubbleActionsRevision, selectionSearchEngine, textTranslateShowDictionary, textTranslatePlacement
@@ -118,6 +118,9 @@ struct AppConfig: Codable {
         let colors = RGBAColor.presets
         let picked = Self.decodeString(c, .pickedColor, "")
         annotations.style.color = RGBAColor.parseColorString(picked) ?? colors[min(max(0, preset), colors.count - 1)]
+        if let color = RGBAColor.parseColorString(Self.decodeString(c, .redactionColor, "")) {
+            annotations.style.redactionColor = color
+        }
         let width = Self.decodeCGFloat(c, .defaultLineWidth, 3)
         annotations.style.setSize(width, for: .line)
         annotations.style.setSize(Self.decodeCGFloat(c, .textSizeStep, width), for: .text)
@@ -226,6 +229,7 @@ struct AppConfig: Codable {
         try Self.encodeVal(&c, annotations.tools.shape.rawValue, .shapeTool)
         try Self.encodeVal(&c, annotations.tools.brush.rawValue, .brushTool)
         try Self.encodeVal(&c, annotations.tools.redaction.rawValue, .redactionTool)
+        try Self.encodeVal(&c, style.redactionColor.formatted(as: .hex), .redactionColor)
         try c.encodeIfPresent(lastSaveDirectory, forKey: .lastSaveDirectory)
         try Self.encodeVal(&c, recentSaveDirectories, .recentSaveDirectories)
         try Self.encodeVal(&c, colorCopyFormat, .colorCopyFormat)

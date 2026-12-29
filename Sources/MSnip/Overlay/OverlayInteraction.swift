@@ -359,12 +359,11 @@ extension OverlayView {
 
         case .movingAnnotation(let index, let startPoint, let initial, let moved):
             guard moved || hypot(p.x - startPoint.x, p.y - startPoint.y) >= 2.5 else { return }
-            let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
             let oldB = doc.objects[index].bounds.insetBy(dx: -20, dy: -20)
             let nextObj = initial.moved(from: startPoint, to: p, shift: shift, within: selection)
             doc.updateWithoutHistory(at: index) { $0 = nextObj }
             dragOp = .movingAnnotation(index: index, startPoint: startPoint, initial: initial, moved: true)
-            if isSpot, let sel = selection {
+            if let sel = selection, affectsSelectionAppearance(initial) {
                 setNeedsDisplay(sel.insetBy(dx: -16, dy: -16).union(oldB).union(nextObj.bounds.insetBy(dx: -20, dy: -20)))
             } else {
                 setNeedsDisplay(oldB); setNeedsDisplay(nextObj.bounds.insetBy(dx: -20, dy: -20))
@@ -373,7 +372,6 @@ extension OverlayView {
 
         case .resizingAnnotation(let index, let handle, let initial, _):
             let clamped = selection.map { CGPoint(x: min(max(p.x, $0.minX), $0.maxX), y: min(max(p.y, $0.minY), $0.maxY)) } ?? p
-            let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
             let oldB = doc.objects[index].bounds.insetBy(dx: -110, dy: -48)
             let resized = Annotation.resizedAnnotation(
                 from: initial,
@@ -388,7 +386,7 @@ extension OverlayView {
             if case .text = resized.payload { syncStyleFromSelectedObject() }
             else if case .step = resized.payload, handle == .stepRadius { syncStyleFromSelectedObject() }
             dragOp = .resizingAnnotation(index: index, handle: handle, initial: initial, moved: true)
-            if isSpot, let sel = selection {
+            if let sel = selection, affectsSelectionAppearance(initial) {
                 setNeedsDisplay(sel.insetBy(dx: -110, dy: -48).union(oldB).union(resized.bounds.insetBy(dx: -110, dy: -48)))
             } else {
                 setNeedsDisplay(oldB); setNeedsDisplay(resized.bounds.insetBy(dx: -110, dy: -48))

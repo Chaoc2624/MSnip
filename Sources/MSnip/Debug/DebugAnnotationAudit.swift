@@ -173,7 +173,7 @@ extension DebugSettingsPersistenceAudit {
         guard tools.count == 7, zip(tools, tools.dropFirst()).allSatisfy({ (34...36).contains($1 - $0) }) else {
             return ["Uneven capture tool spacing"]
         }
-        for tool in [ToolKind.ellipse, .spotlight, .highlighter, .line, .gaussianBlur] {
+        for tool in [ToolKind.ellipse, .spotlight, .highlighter, .line, .gaussianBlur, .solidRedaction] {
             bar.activeTool = tool
             collect()
         }
@@ -219,6 +219,88 @@ extension DebugSettingsPersistenceAudit {
             }
         }
         return []
+    }
+}
+
+@MainActor
+extension DebugSettingsSnapshot {
+    static func auditSolidRedaction(to dir: URL, suffix: String) -> [String] {
+        guard let screen = NSScreen.main, let image = sampleImage(width: 600, height: 400),
+              var config = try? JSONDecoder().decode(AppConfig.self, from: Data(#"{"defaultColorIndex":3}"#.utf8)),
+              config.annotations.style.redactionColor == RGBAColor(0, 0, 0) else { return ["Missing default redaction color"] }
+        let prefs = AnnotationSettings(config.annotations)
+        prefs.onChange = { config.annotations = $0 }
+        let overlay = OverlayView(snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
+            regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),
+            annotationSettings: prefs, colorCopyFormat: .hex, showShortcutTips: false, lastHistorySelection: nil, pinHint: "")
+        overlay.selection = CGRect(x: 20, y: 20, width: 420, height: 260)
+        overlay.handleToolbarAction(.selectTool(.mosaic))
+        let sub = overlay.subbar
+        func press(_ label: String) -> Bool {
+            sub.subviews.first { !$0.isHidden && $0.accessibilityLabel() == label }?.accessibilityPerformPress() == true
+        }
+        guard press(ToolKind.solidRedaction.title), overlay.activeTool == .solidRedaction,
+              press(L("纯白")), overlay.style.redactionColor == RGBAColor(255, 255, 255),
+              press(L("纯黑")), overlay.style.redactionColor == RGBAColor(0, 0, 0)
+        else { return ["Redaction modes or quick colors are unreachable"] }
+        let start = CGPoint(x: 84, y: 92), end = CGPoint(x: 220, y: 154)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseDragged, .leftMouseUp] {
+            let p = overlay.convert(type == .leftMouseDown ? start : end, to: nil)
+            let event = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 1,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            if type == .leftMouseDown { overlay.mouseDown(with: event) }
+            else if type == .leftMouseDragged { overlay.mouseDragged(with: event) }
+            else { overlay.mouseUp(with: event) }
+        }
+        guard overlay.doc.objects.count == 1, overlay.selectedObjectIndex == 0,
+              overlay.doc.objects[0].sourceTool == .solidRedaction,
+              press(L("自定义遮挡颜色")), let picker = sub.redactionControls?.picker,
+              let root = picker.debugContentView,
+              let field = root.subviews.flatMap({ $0.subviews }).compactMap({ $0 as? NSTextField }).first,
+              let done = root.subviews.compactMap({ $0 as? GeekButton }).first else { return ["Missing solid color picker"] }
+        let custom = RGBAColor(19, 91, 166)
+        for value in ["#123", custom.formatted(as: .hex)] {
+            field.stringValue = value
+            picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+        writePNG(root, named: "\(suffix)-pop-redaction", to: dir, background: GeekTheme.cardBg)
+        let initial = config.annotations
+        guard initial.style.redactionColor == RGBAColor(0, 0, 0), done.accessibilityPerformPress(),
+              overlay.doc.objects[0].style.redactionColor == custom, overlay.style.color == RGBAColor.presets[3],
+              overlay.doc.undo(), overlay.doc.objects.first?.style.redactionColor == RGBAColor(0, 0, 0), overlay.doc.redo()
+        else { return ["Picking a solid color must be one undoable edit, independent of the drawing color"] }
+        writePNG(sub, named: "\(suffix)-bar-redaction-custom", to: dir, background: .gray)
+        overlay.handleToolbarAction(.selectStroke(17))
+        guard config.annotations.style.lineWidth == initial.style.lineWidth,
+              config.annotations.style.mosaicBlockSize == initial.style.mosaicBlockSize,
+              let data = try? JSONEncoder().encode(config), let restored = try? JSONDecoder().decode(AppConfig.self, from: data),
+              restored.annotations.tools.redaction == .solidRedaction, restored.annotations.style.redactionColor == custom
+        else { return ["Redaction changed a size or lost its color on reload"] }
+        var outputs: [CGImage] = []
+        overlay.onFinishCopy = { image, _, _ in outputs.append(image) }
+        overlay.onFinishSave = { image, _, _ in outputs.append(image) }
+        overlay.exportAndFinish(mode: .copy)
+        overlay.exportAndFinish(mode: .save)
+        guard outputs.count == 2, outputs.allSatisfy({ image in
+            let sampler = PixelSampler(cgImage: image)
+            return sampler.sampleRGB(px: image.width / 3, py: image.height / 3) == (19, 91, 166)
+        }) else { return ["Save and copy must both receive a flattened redaction"] }
+        let shared = AnnotationSettings(restored.annotations)
+        let canvas = PinAnnotationCanvasView(baseSampler: PixelSampler(cgImage: image), baseSize: CGSize(width: 600, height: 400),
+                                             imageScale: 1, settings: shared)
+        let mask = canvas.buildDraft(tool: .solidRedaction, from: start, to: end, shift: false)
+        guard canvas.activeTool == .solidRedaction, mask.style.redactionColor == custom else { return ["Pin lost the last mode"] }
+        let editor = ImageInlineEditorView(frame: NSRect(x: 0, y: 0, width: 820, height: 560))
+        editor.annotationSettings = shared
+        editor.enter(title: "Test", cgImage: image, scaleFactor: 1, mode: .preview(writesToCollage: false, hasRevert: false))
+        defer { editor.dismissInline() }
+        editor.annotationCanvas?.doc.append(mask)
+        editor.annotationCanvas?.selectedIndex = 0
+        editor.handleToolbarAction(.selectColor(RGBAColor(255, 255, 255)))
+        guard let baked = editor.bakeCurrentImage(),
+              PixelSampler(cgImage: baked).sampleRGB(px: 160, py: 120) == (255, 255, 255),
+              shared.value.style.color == RGBAColor.presets[3] else { return ["Inline editor failed to recolor redaction"] }
+        return GeekAccessibility.audit(in: root)
     }
 }
 #endif
