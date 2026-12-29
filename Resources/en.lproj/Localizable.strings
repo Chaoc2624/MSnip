@@ -343,6 +343,7 @@
 "划词快捷键 · %@ ›" = "Selection · %@ ›";
 "在任意应用中选中文字后按此快捷键直接划词翻译，未选中则打开输入翻译小窗（点击前往「快捷键」修改）" = "Select text in any app and press this shortcut to translate, or press with no selection to open the quick input window (click to change)";
 "选中文字后显示划词工具条" = "Show action bar on text selection";
+"划词工具条帮助" = "Selection Bar Help";
 "在其他应用中拖选或双击文字后，光标旁显示划词工具条。连按两次 Control 可用键盘操作，右键可自定义或关闭。需要「辅助功能」权限。" = "Select text in another app to show the action bar. Press Control twice to use the keyboard or right-click to customize or disable the bar. Requires Accessibility access.";
 "自动划词取词与划词工具条需要「辅助功能」权限" = "Selection capture and the action bar need Accessibility access";
 "划词工具条动作" = "Selection bar actions";

@@ -204,6 +204,7 @@ enum DebugSettingsPersistenceAudit {
             case .ocrAndLatex:
                 expect(fresh.ocrLatex.ocrVisionModelField?.stringValue == ocr.visionModelOverride,
                        "Direct OCR entry must load the configured model")
+                failures += auditSelectionHelp(fresh)
             case .translation:
                 expect(fresh.apiKeySecureField?.stringValue == profile.apiKey && fresh.removeBtn?.isEnabled == false,
                        "Direct Models entry must show the selected profile and protect the last service")
@@ -418,6 +419,48 @@ enum DebugSettingsPersistenceAudit {
             return ["Explicitly enabling priority hotkeys must start a fresh tap"]
         }
         return []
+    }
+
+    /// 只模拟界面读到的权限和快捷键，不改变系统授权或注册全局热键。
+    private static func auditSelectionHelp(_ settings: TranslationSettingsWindow) -> [String] {
+        let state = settings.ocrLatex
+        guard let toggle = state.selectionBubbleSwitch, let help = state.selectionHelpButton,
+              let permission = state.selectionPermissionRow, let next = state.selectionCompactRow,
+              let label = state.selectionCard?.subviews.compactMap({ $0 as? NSTextField }).first
+        else { return ["Missing selection help controls"] }
+        let provider = settings.appConfigProvider, wasOn = toggle.isOn
+        defer {
+            settings.appConfigProvider = provider
+            toggle.isOn = wasOn
+            settings.relayoutOCRLatexCards()
+        }
+        var config = AppConfig()
+        let key = GlobalHotKeyAction.textTranslate.rawValue
+        config.globalHotKeyOverrides[key] = .custom(KeyCombo(keyCode: UInt32(kVK_F4), carbonModifiers: 0))
+        settings.appConfigProvider = { config }
+        toggle.isOn = true
+        let end = settings.layoutTranslateSection(topY: 18, accessibilityGranted: true)
+        guard !help.isHidden, permission.isHidden, next.frame.minY == 44,
+              help.frame.minX >= label.frame.maxX, help.frame.maxX < toggle.frame.minX, help.frame.midY == toggle.frame.midY,
+              help.toolTip == config.selectionHelp, help.toolTip?.contains("F4") == true,
+              help.accessibilityLabel() == L("划词工具条帮助"), help.accessibilityHelp() == help.toolTip, help.onClick != nil
+        else { return ["Selection help must sit next to the label, use the current shortcut and take no extra row"] }
+        config.hotKeysEnabled = false
+        let menuHelp = config.selectionHelp
+        settings.refreshTextTranslateHotKeyBadge()
+        guard help.toolTip == menuHelp, !menuHelp.contains("F4") else { return ["Disabled shortcuts must use the menu hint"] }
+        config.hotKeysEnabled = true
+        config.globalHotKeyOverrides[key] = .custom(KeyCombo(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: UInt32(cmdKey), isDoubleTap: true))
+        settings.refreshTextTranslateHotKeyBadge()
+        guard help.toolTip == menuHelp, help.accessibilityHelp() == menuHelp else { return ["Double Copy must keep the menu hint"] }
+        let missing = settings.layoutTranslateSection(topY: 18, accessibilityGranted: false)
+        guard help.isHidden, !permission.isHidden, permission.frame.minY == 44,
+              next.frame.minY == permission.frame.maxY, missing - end == permission.frame.height,
+              permission.subviews.contains(where: { $0 is GeekButton && !$0.isHidden })
+        else { return ["Missing Accessibility permission must keep the grant button visible"] }
+        toggle.isOn = false
+        _ = settings.layoutTranslateSection(topY: 18, accessibilityGranted: false)
+        return help.isHidden && permission.isHidden && next.isHidden ? [] : ["Disabled selection must hide help and permission controls"]
     }
 
     /// Debug 包通常没有证书行。只切换界面状态，不读取钥匙串或触发证书操作。

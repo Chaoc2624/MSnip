@@ -222,11 +222,15 @@ extension TranslationSettingsWindow {
         parent.addSubview(lbl)
     }
 
-    @inline(never) func addRowLabel(_ text: String, y: CGFloat, height: CGFloat, in card: NSView, toolTip: String? = nil) {
+    @inline(never) func addRowLabel(_ text: String, y: CGFloat, height: CGFloat, in card: NSView, toolTip: String? = nil, help: GeekButton? = nil) {
         let lbl = NSTextField.msnipLabel(text, size: 13.5, color: GeekTheme.inkPrimary); lbl.sizeToFit()
         lbl.toolTip = toolTip
-        GeekTheme.placeCentered(lbl, x: 16, width: lbl.frame.width + 6, centerY: y + height * 0.5)
+        GeekTheme.placeCentered(lbl, x: 16, width: lbl.frame.width + (help == nil ? 6 : 0), centerY: y + height * 0.5)
         card.addSubview(lbl)
+        if let help {
+            help.frame = NSRect(x: lbl.frame.maxX, y: y + (height - 26) * 0.5, width: 26, height: 26)
+            card.addSubview(help)
+        }
     }
 
     @inline(never)
@@ -335,12 +339,12 @@ extension TranslationSettingsWindow {
 
     @inline(never)
     func addSwitchRow(
-        _ title: String, row: Int, isOn: Bool = false, tip: String? = nil, in card: GeekCardView,
+        _ title: String, row: Int, isOn: Bool = false, tip: String? = nil, help: GeekButton? = nil, in card: GeekCardView,
         onToggle: @escaping (Bool) -> Void
     ) -> GeekToggleSwitch {
         let y = 44 * CGFloat(row)
         if row > 0 { card.addHairline(atY: y) }
-        addRowLabel(title, y: y, height: 44, in: card, toolTip: tip)
+        addRowLabel(title, y: y, height: 44, in: card, toolTip: tip, help: help)
         let sw = GeekToggleSwitch(isOn: isOn)
         sw.toolTip = tip
         sw.frame = NSRect(x: card.bounds.width - 16 - 38, y: y + 11, width: 38, height: 22)

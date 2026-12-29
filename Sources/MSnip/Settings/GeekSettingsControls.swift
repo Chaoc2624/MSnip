@@ -66,7 +66,7 @@ final class GeekButton: NSView {
     }
     override func mouseExited(with event: NSEvent) {
         hovered = false
-        FloatingTooltipHUD.hide(for: self)
+        FloatingTooltipHUD.endHover(for: self)
     }
     override var intrinsicContentSize: NSSize {
         usesResultStyle ? resultIntrinsicContentSize : super.intrinsicContentSize
