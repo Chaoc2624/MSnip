@@ -24,6 +24,7 @@ struct ReleaseTranslationTests {
                 guard all || CommandLine.arguments.contains("--translation") else { exit(0) }
                 try checkConfig()
                 try checkKeylessRequests()
+                checkTranslationComposition()
                 checkSelectionRanges()
                 checkSelectionWindow()
                 checkWebSelection()
@@ -38,6 +39,32 @@ struct ReleaseTranslationTests {
             } catch { fail(error.localizedDescription) }
         }
         app.run()
+    }
+
+    /// 直接走 AppKit 的组字、取消和上屏流程，不切换系统输入法或发送按键。
+    static func checkTranslationComposition() {
+        let controller = TextTranslateWindowController()
+        controller.isPinned = false
+        controller.ensureWindowCreated()
+        guard let panel = controller.window, let editor = controller.sourceTextView,
+              let hint = controller.sourcePlaceholderLabel else { fail("无法创建翻译原文框") }
+        defer { panel.close() }
+        controller.clearInput()
+        let selection = NSRange(location: NSNotFound, length: 0)
+        guard !hint.isHidden else { fail("空原文框应显示输入提示") }
+        editor.setMarkedText("n", selectedRange: NSRange(location: 1, length: 0), replacementRange: selection)
+        guard editor.hasMarkedText(), hint.isHidden else { fail("拼音首字母与输入提示重叠") }
+        editor.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0), replacementRange: selection)
+        guard hint.isHidden, controller.sourceCountLabel.stringValue.isEmpty else { fail("组字时应隐藏提示，暂不计字") }
+        editor.setMarkedText("", selectedRange: .init(location: 0, length: 0), replacementRange: selection)
+        guard editor.string.isEmpty, !hint.isHidden else { fail("取消组字后未恢复输入提示") }
+        editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
+        editor.insertText("你", replacementRange: selection)
+        guard hint.isHidden, editor.string == "你", !editor.hasMarkedText(),
+              !controller.sourceCountLabel.stringValue.isEmpty else { fail("选词上屏后原文或字数异常") }
+        editor.deleteBackward(nil)
+        guard editor.string.isEmpty, !hint.isHidden else { fail("删除最后一个字后未恢复输入提示") }
+        print("  ✓ 翻译原文框的输入法组字、取消、选词和清空")
     }
 
     /// 没有控件命中接口时，用从前到后排列的窗口信息复现自绘聊天区，测试不读取真实桌面。

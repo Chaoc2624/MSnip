@@ -247,7 +247,7 @@ extension TextTranslateWindowController {
         } else if let original = rawSourceBeforeMerge {
             setSourceTextProgrammatically(original)
         }
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         triggerTranslation()
     }
 
@@ -258,7 +258,7 @@ extension TextTranslateWindowController {
         guard split != current else { return }
         rawSourceBeforeMerge = nil
         setSourceTextProgrammatically(split)
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         triggerTranslation()
     }
 
@@ -276,7 +276,7 @@ extension TextTranslateWindowController {
         if let activeText = activeResultText(), activeResultSucceeded() {
             rawSourceBeforeMerge = nil
             setSourceTextProgrammatically(activeText)
-            updateSourceMetaAndPlaceholder(autoResize: true)
+            updateSourceMeta(autoResize: true)
         }
         triggerTranslationIfNonEmpty()
     }
@@ -296,7 +296,7 @@ extension TextTranslateWindowController {
         dictionaryCard.isHidden = true
         setSourceTextProgrammatically("")
         resetResultCardsText(placeholder: "")
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         window?.makeFirstResponder(sourceTextView)
     }
 
@@ -676,7 +676,7 @@ extension TextTranslateWindowController {
         }
 
         refreshDictionaryIfEligible(for: entry.sourceText, token: token)
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
         window?.makeKey()
         for card in missingCards {
             retranslateSingleCard(card)
@@ -719,9 +719,8 @@ extension TextTranslateWindowController {
         isApplyingProgrammaticSourceEdit = false
     }
 
-    func updateSourceMetaAndPlaceholder(autoResize: Bool) {
+    func updateSourceMeta(autoResize: Bool) {
         let count = sourceTextView.string.count
-        sourcePlaceholderLabel.isHidden = (count > 0)
         sourceCountLabel.stringValue = count > 0 ? L("%@ 字", count) : ""
         relayoutContent(autoAdjustHeight: autoResize)
     }

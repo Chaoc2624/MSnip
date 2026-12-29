@@ -4,7 +4,7 @@ import MSnipCore
 
 /// 独立纯文本翻译浮窗控制器（划词 + 输入 + 多引擎并行对照 + 原生词典/TTS + 快捷模式 + 弹性高度；关闭即释放）
 @MainActor
-final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextViewDelegate, ReleasableWindowOwner {
+final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextViewDelegate, NSTextStorageDelegate, ReleasableWindowOwner {
     var onWindowClosed: (() -> Void)?
     var isWindowVisible: Bool { window?.isVisible ?? false }
     var onOpenSettings: (() -> Void)?
@@ -230,7 +230,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         resetResultCardsText(placeholder: "")
         dictionaryCard.isHidden = true
 
-        updateSourceMetaAndPlaceholder(autoResize: false)
+        updateSourceMeta(autoResize: false)
         if let key = textTranslateHotKeyProvider?(), !key.isEmpty {
             sourcePlaceholderLabel.stringValue = L("输入文字按 ↩ 翻译 · 选中文字按 %@ 划词", key)
         } else {
@@ -404,12 +404,21 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
             NotificationCenter.default.removeObserver(obs)
             appearanceObserver = nil
         }
+        sourceTextView?.textStorage?.delegate = nil
         sourceTextView?.delegate = nil
         window?.delegate = nil; window?.contentView = nil; window = nil
         onWindowClosed?()
     }
 
-    // MARK: - NSTextViewDelegate
+    // MARK: - 原文编辑
+
+    // 输入法组字先写入文本存储，选词后才触发 textDidChange。组字期间只切换提示。
+    nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                                 range editedRange: NSRange, changeInLength delta: Int) {
+        guard editedMask.contains(.editedCharacters) else { return }
+        let hasText = textStorage.length > 0
+        MainActor.assumeIsolated { sourcePlaceholderLabel.isHidden = hasText }
+    }
 
     func textDidChange(_ notification: Notification) {
         guard !isApplyingProgrammaticSourceEdit else { return }
@@ -418,7 +427,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         if needsAccessibilityBanner && !sourceTextView.string.isEmpty {
             needsAccessibilityBanner = false
         }
-        updateSourceMetaAndPlaceholder(autoResize: true)
+        updateSourceMeta(autoResize: true)
     }
 
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
