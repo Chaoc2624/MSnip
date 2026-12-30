@@ -41,6 +41,7 @@ final class ShelfStore {
     private let storeURL: URL
     private(set) var customItems: [ShelfCustomItem] = []
     var includesRecent = true
+    var maxAutoItems: Int = CaptureHistoryRing.shelfImageLimit
 
     init(storeURL: URL? = nil) {
         let storeURL = storeURL ?? Self.defaultStoreURL
@@ -53,12 +54,12 @@ final class ShelfStore {
     /// 合并最近截图与自定义挂架项（按创建时间倒序，最新在前）
     func mergedItems(historyRing: CaptureHistoryRing) -> [ShelfCardItem] {
         pruneInvalidFiles()
-        let images = historyRing.shelfEntries(includingRecent: includesRecent)
+        let limit = TopShelfItemLimitPolicy.clamped(maxAutoItems)
+        let images = historyRing.shelfEntries(includingRecent: includesRecent, limit: limit)
         var list: [ShelfCardItem] = images.map { .history($0) }
         list.append(contentsOf: customItems.map { .custom($0) })
         list.compactSort { $0.createdAt > $1.createdAt }
-        // 自动收录仍显示最近 24 项。手动选中的原图不能被较新的自动截图挤出。
-        let limit = CaptureHistoryRing.shelfImageLimit
+        // 自动收录按配置上限显示最近若干项。手动选中的原图不能被较新的自动截图挤出。
         if includesRecent && list.count > limit {
             for i in (limit..<list.count).reversed() where !historyRing.isKeptOnShelf(list[i].id) {
                 list.remove(at: i)

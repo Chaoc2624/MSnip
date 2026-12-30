@@ -180,6 +180,7 @@ extension AppController {
             }
             if self.hasShelfInitialized || self.config.topShelfTriggerMode != .manualOnly {
                 self.shelfController.store.includesRecent = self.config.autoAddScreenshotsToShelf
+                self.shelfController.store.maxAutoItems = self.config.topShelfMaxItems
                 self.shelfController.configureTrigger(mode: self.config.topShelfTriggerMode, zone: self.config.topShelfTriggerZone)
                 self.shelfController.applyTheme()
                 self.shelfController.refreshIfVisible()
@@ -299,6 +300,7 @@ extension AppController {
         s.onOpenCollageStudio = { [weak self] entries, imgs in self?.collageStudio.present(initialEntries: entries, initialImages: imgs) }
         s.onPreviewImages = { [weak self] sources, idx in self?.historyPreviewSlot.value.present(sources: sources, startIndex: idx) }
         s.store.includesRecent = config.autoAddScreenshotsToShelf
+        s.store.maxAutoItems = config.topShelfMaxItems
         s.onHistoryMutated = { [weak self] in self?.rebuildMenu() }
         s.configureTrigger(mode: config.topShelfTriggerMode, zone: config.topShelfTriggerZone)
         return s

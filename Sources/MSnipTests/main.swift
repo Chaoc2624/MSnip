@@ -381,7 +381,17 @@ func testToastDurationAndHistoryLimit() {
     check(ToastDurationPolicy.stepped(from: 5.0, delta: 1) == 6.0 && ToastDurationPolicy.stepped(from: 6.0, delta: -1) == 5.0, "5 秒以上应按 1 秒对称步进")
     check(ToastDurationPolicy.stepped(from: 5.0, delta: -1) == 4.5 && ToastDurationPolicy.stepped(from: 0.0, delta: -1) == 0.0, "边界步进应正确钳位")
 
-    // 2) 历史截图保留数量解析、步进、动态裁剪与 0 关闭行为
+    // 2) 顶部暂存架最多显示项数解析、步进与钳位行为
+    check(TopShelfItemLimitPolicy.defaultLimit == 24 && TopShelfItemLimitPolicy.validRange == 8...200, "暂存架默认上限应为 24，范围 8–200")
+    check(TopShelfItemLimitPolicy.clamped(0) == 8 && TopShelfItemLimitPolicy.clamped(7) == 8 && TopShelfItemLimitPolicy.clamped(24) == 24 && TopShelfItemLimitPolicy.clamped(250) == 200, "暂存架上限应正确钳位至 8–200")
+    check(TopShelfItemLimitPolicy.stepped(from: 24, delta: -1) == 20 && TopShelfItemLimitPolicy.stepped(from: 24, delta: 1) == 28, "32 项以内应按 4 项步进")
+    check(TopShelfItemLimitPolicy.stepped(from: 28, delta: 1) == 32 && TopShelfItemLimitPolicy.stepped(from: 32, delta: 1) == 40 && TopShelfItemLimitPolicy.stepped(from: 40, delta: -1) == 32 && TopShelfItemLimitPolicy.stepped(from: 32, delta: -1) == 28, "32 项分界点双向步进应严格对称")
+    check(TopShelfItemLimitPolicy.stepped(from: 10, delta: -1) == 8 && TopShelfItemLimitPolicy.stepped(from: 8, delta: -1) == 8 && TopShelfItemLimitPolicy.stepped(from: 196, delta: 1) == 200 && TopShelfItemLimitPolicy.stepped(from: 200, delta: 1) == 200, "暂存架边界步进应正确钳位")
+    check(TopShelfItemLimitPolicy.parse("", fallback: 60) == 24 && TopShelfItemLimitPolicy.parse("  ", fallback: 60) == 24, "暂存架留空应恢复默认 24")
+    check(TopShelfItemLimitPolicy.parse("60", fallback: 24) == 60 && TopShelfItemLimitPolicy.parse("3", fallback: 24) == 8 && TopShelfItemLimitPolicy.parse("999", fallback: 24) == 200, "暂存架数字解析应正确钳位")
+    check(TopShelfItemLimitPolicy.parse("bad", fallback: 40) == 40 && TopShelfItemLimitPolicy.parse("bad", fallback: 2) == 8, "暂存架非法文本应回落并钳位原值")
+
+    // 3) 历史截图保留数量解析、步进、动态裁剪与 0 关闭行为
     check(CaptureHistoryLimitPolicy.stepped(from: 15, delta: -1) == 10 && CaptureHistoryLimitPolicy.stepped(from: 15, delta: 1) == 20, "历史数量应按 5 张步进")
     check(CaptureHistoryLimitPolicy.stepped(from: 3, delta: -1) == 0 && CaptureHistoryLimitPolicy.stepped(from: 198, delta: 1) == 200, "历史数量步进应正确钳位至 0–200")
     check(CaptureHistoryLimitPolicy.parse("0", fallback: 15) == 0, "0 应关闭历史记录")

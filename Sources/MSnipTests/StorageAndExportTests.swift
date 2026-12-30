@@ -177,6 +177,25 @@ func testManualScreenshotShelf() {
         check(full.count == CaptureHistoryRing.shelfImageLimit && staged() == full && ring.fileURL(for: first) != nil &&
               !fm.fileExists(atPath: ring.plannedFileURL(for: extra).path), "满架时拒绝写入，不顶掉用户主动保留的原图")
     } catch { check(false, "暂存架测试文件操作失败") }
+
+    // 自定义上限（8 / 60 / 默认 24 / 越界钳位）与手动保留豁免
+    let customDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let customRing = CaptureHistoryRing(directoryURL: customDir, maxCount: 80, ioQueue: queue)
+    defer { customRing.flushPendingWrites(); try? fm.removeItem(at: customDir) }
+    let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+    let keptOld = customRing.record(cgImage: frame(1), scaleFactor: 2, date: baseTime, forShelf: { _ in })!
+    for i in 1...65 {
+        _ = customRing.record(cgImage: frame(i % 90 + 2), scaleFactor: 2, date: baseTime.addingTimeInterval(Double(i)))
+    }
+    customRing.flushPendingWrites()
+    let defList = customRing.shelfEntries(includingRecent: true)
+    let smallList = customRing.shelfEntries(includingRecent: true, limit: 8)
+    let largeList = customRing.shelfEntries(includingRecent: true, limit: 60)
+    let clampedLow = customRing.shelfEntries(includingRecent: true, limit: 1)
+    check(defList.count == 25 && defList.contains(keptOld), "默认 24 上限应返回手动保留 + 24 张最近截图，实际 \(defList.count)")
+    check(smallList.count == 9 && smallList.contains(keptOld), "上限 8 应返回手动保留 + 8 张最近截图，实际 \(smallList.count)")
+    check(largeList.count == 61 && largeList.contains(keptOld), "上限 60 应返回手动保留 + 60 张最近截图，实际 \(largeList.count)")
+    check(clampedLow.count == 9 && customRing.shelfEntries(includingRecent: false, limit: 8) == [keptOld], "越界下限应钳位到 8，且关闭自动收录只返回手动保留")
 }
 
 /// 受控返回读取不到、写入失败和清除失败。仅在本测试线程上操作。

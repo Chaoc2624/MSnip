@@ -50,6 +50,7 @@ struct AppConfig: Codable {
     var topShelfTriggerMode: TopShelfTriggerMode = .topEdgeHover
     var topShelfTriggerZone: TopShelfTriggerZone = .auto
     var autoAddScreenshotsToShelf = true
+    var topShelfMaxItems: Int = TopShelfItemLimitPolicy.defaultLimit
     var showQuickAccessOverlay: Bool = true
     var quickAccessMode: QuickAccessDisplayMode = .saveAndCapture
     var toastDurationSeconds: Double = ToastDurationPolicy.defaultSeconds
@@ -67,7 +68,7 @@ struct AppConfig: Codable {
         case selectionBubbleEnabled, selectionBubblePlacement, selectionBubbleCompactIcon, selectionBubbleActions, selectionBubbleActionOrder, selectionBubbleActionsRevision, selectionSearchEngine, textTranslateShowDictionary, textTranslatePlacement
         case exportImageFormat, exportAt1xScale, appearanceMode, surfaceStyle, terminalPasteAdaptEnabled
         case filenameTemplate, backdropAspectRatio, backdropWatermark, captureWatermark, captureCornerRadiusRatio
-        case pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode, topShelfTriggerZone, autoAddScreenshotsToShelf
+        case pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode, topShelfTriggerZone, autoAddScreenshotsToShelf, topShelfMaxItems
         case showQuickAccessOverlay, quickAccessMode, toastDurationSeconds, captureHistoryLimit, collageOptions
     }
 
@@ -196,6 +197,7 @@ struct AppConfig: Codable {
         topShelfHoverEnabled = (topShelfTriggerMode != .manualOnly)
         topShelfTriggerZone = Self.decodeVal(c, TopShelfTriggerZone.self, .topShelfTriggerZone) ?? .auto
         autoAddScreenshotsToShelf = Self.decodeBool(c, .autoAddScreenshotsToShelf, true)
+        topShelfMaxItems = TopShelfItemLimitPolicy.clamped(Self.decodeInt(c, .topShelfMaxItems, TopShelfItemLimitPolicy.defaultLimit))
         let legacyQuickAccess = Self.decodeBool(c, .showQuickAccessOverlay, true)
         quickAccessMode = Self.decodeVal(c, QuickAccessDisplayMode.self, .quickAccessMode)
             ?? (legacyQuickAccess ? .saveAndCapture : .off)
@@ -277,6 +279,7 @@ struct AppConfig: Codable {
         try Self.encodeVal(&c, topShelfTriggerMode, .topShelfTriggerMode)
         try Self.encodeVal(&c, topShelfTriggerZone, .topShelfTriggerZone)
         try Self.encodeVal(&c, autoAddScreenshotsToShelf, .autoAddScreenshotsToShelf)
+        try Self.encodeVal(&c, TopShelfItemLimitPolicy.clamped(topShelfMaxItems), .topShelfMaxItems)
         try Self.encodeVal(&c, quickAccessMode != .off, .showQuickAccessOverlay)
         try Self.encodeVal(&c, quickAccessMode, .quickAccessMode)
         try Self.encodeVal(&c, ToastDurationPolicy.clamped(toastDurationSeconds), .toastDurationSeconds)
@@ -548,7 +551,7 @@ enum AppConfigPortability {
 
     private static let knownConfigKeys: Set<String> = """
     hotKeyPreset colorCopyFormat exportImageFormat appearanceMode surfaceStyle recordingOptions ocrPresentation \
-    preferredRecordingFormat topShelfTriggerMode topShelfTriggerZone autoAddScreenshotsToShelf pinGlowStrength terminalPasteAdaptEnabled
+    preferredRecordingFormat topShelfTriggerMode topShelfTriggerZone autoAddScreenshotsToShelf topShelfMaxItems pinGlowStrength terminalPasteAdaptEnabled
     """.wordSet
 
     private static func looksLikeMSnipConfig(_ dict: [String: Any]) -> Bool {
@@ -594,7 +597,7 @@ enum AppConfigPortability {
           - Recording: \(config.preferredRecordingFormat.rawValue), GIF \(ro.clampedGifFPS)fps/\(ro.clampedGifMaxLongSide)px, MP4 \(ro.mp4Resolution.rawValue)/\(ro.mp4FPSMode.rawValue)/audioMode=\(ro.mp4AudioTrackMode.rawValue), cursor=\(ro.showsCursor), audio=\(ro.captureSystemAudio), mic=\(ro.captureMicrophone)
           - Translation Active Kind: \(transKind), selectionBubble=\(config.selectionBubbleEnabled)(\(config.selectionBubblePlacement.rawValue),compact=\(config.selectionBubbleCompactIcon)), dict=\(config.textTranslateShowDictionary), placement=\(config.textTranslatePlacement.rawValue)
           - Appearance: \(config.appearanceMode.rawValue) (surface=\(config.surfaceStyle.rawValue))
-          - Top Shelf: \(config.topShelfTriggerMode.rawValue) (zone=\(config.topShelfTriggerZone.rawValue))
+          - Top Shelf: \(config.topShelfTriggerMode.rawValue) (zone=\(config.topShelfTriggerZone.rawValue), max=\(config.topShelfMaxItems))
           - Terminal Paste Adapt: \(config.terminalPasteAdaptEnabled)
           - Menu Bar Icon: \(config.showMenuBarIcon ? "Shown" : "Hidden")
         \(DiagnosticLogging.reportSection())

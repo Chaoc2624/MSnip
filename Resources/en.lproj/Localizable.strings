@@ -2009,6 +2009,12 @@
 "输入 0–200，回车或失焦保存" = "Enter 0–200; press Return or click away to save";
 "减少历史截图数量" = "Decrease capture history limit";
 "增加历史截图数量" = "Increase capture history limit";
+"顶部暂存架最多显示" = "Top Shelf max items";
+"顶部暂存架自动收录时最多显示的卡片数量（默认 24，范围 8–200）。手动保留的原图不受此限制；关闭暂存架 30 秒后自动释放缩略图缓存。" = "Max cards shown on the Top Shelf when auto-collecting (default 24, range 8–200). Manually kept images are not limited, and thumbnail cache is released 30s after closing.";
+"项" = "items";
+"输入 8–200，回车或失焦保存" = "Enter 8–200; press Return or click away to save";
+"减少顶部暂存架显示数量" = "Decrease Top Shelf max items";
+"增加顶部暂存架显示数量" = "Increase Top Shelf max items";
 "通知停留时间" = "Notification duration";
 "底部轻提示停留秒数（0–30），设为 0 仅静音日常提示，错误与权限提醒仍保留" = "Bottom toast duration (0–30s); set to 0 to mute routine toasts while keeping errors and alerts";
 "秒" = "sec";

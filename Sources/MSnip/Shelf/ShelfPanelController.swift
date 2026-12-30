@@ -71,7 +71,7 @@ final class ShelfPanelController: NSObject {
         edgeWatcher.onTriggerHide = { [weak self] in self?.hide(manual: false) }
         edgeWatcher.hasItemsProvider = { [weak self] in
             guard let self else { return false }
-            return !self.store.customItems.isEmpty || !self.historyRing.shelfEntries(includingRecent: self.store.includesRecent).isEmpty
+            return !self.store.customItems.isEmpty || !self.historyRing.shelfEntries(includingRecent: self.store.includesRecent, limit: self.store.maxAutoItems).isEmpty
         }
         edgeWatcher.panelFrameProvider = { [weak self] in self?.panel?.frame }
         edgeWatcher.panelScreenFrameProvider = { [weak self] in self?.activeScreenFrame }

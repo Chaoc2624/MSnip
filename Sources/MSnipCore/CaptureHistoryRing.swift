@@ -56,6 +56,36 @@ public enum CaptureHistoryLimitPolicy {
     }
 }
 
+/// 顶部暂存架自动收录最大显示项数规则与解析（纯逻辑，可单测）
+public enum TopShelfItemLimitPolicy {
+    public static let defaultLimit = 24
+    public static let validRange = 8...200
+
+    public static func clamped(_ value: Int) -> Int {
+        min(validRange.upperBound, max(validRange.lowerBound, value))
+    }
+
+    /// 32 项以内按 4 项步进，32 项以上按 8 项步进（双向严格对称，精准覆盖 8 / 24 / 32 / 200）
+    public static func stepped(from value: Int, delta: Int) -> Int {
+        var cur = clamped(value)
+        guard delta != 0 else { return cur }
+        let dir = delta > 0 ? 1 : -1
+        for _ in 0..<abs(delta) {
+            let step = (dir > 0) ? (cur < 32 ? 4 : 8) : (cur <= 32 ? 4 : 8)
+            cur = clamped(cur + dir * step)
+        }
+        return cur
+    }
+
+    /// 空串恢复默认 24；非法字符保留原值
+    public static func parse(_ raw: String, fallback: Int) -> Int {
+        let trimmed = raw.trimmed
+        if trimmed.isEmpty { return defaultLimit }
+        guard let parsed = Int(trimmed) else { return clamped(fallback) }
+        return clamped(parsed)
+    }
+}
+
 /// 底部悬浮轻提示停留时间规则与解析（单位秒，0 表示静音常规轻提示）
 public enum ToastDurationPolicy {
     public static let defaultSeconds: Double = 2.0
@@ -183,14 +213,15 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         return pending[i]
     }
 
-    public static let shelfImageLimit = 24
+    public static let shelfImageLimit = TopShelfItemLimitPolicy.defaultLimit
 
-    public func shelfEntries(includingRecent: Bool) -> [CaptureHistoryEntry] {
+    public func shelfEntries(includingRecent: Bool, limit: Int = CaptureHistoryRing.shelfImageLimit) -> [CaptureHistoryEntry] {
+        let resolvedLimit = TopShelfItemLimitPolicy.clamped(limit)
         stateLock.lock(); defer { stateLock.unlock() }
         guard includingRecent else { return shelf.kept }
         var result = shelf.kept
         for entry in recentLocked() {
-            if result.count >= shelf.kept.count + Self.shelfImageLimit { break }
+            if result.count >= shelf.kept.count + resolvedLimit { break }
             if !shelf.hidden.contains(entry.id) && shelf.kept.index(ofID: entry.id) == nil {
                 result.append(entry)
             }

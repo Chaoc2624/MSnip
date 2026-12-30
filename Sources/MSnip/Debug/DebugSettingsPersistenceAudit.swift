@@ -60,6 +60,23 @@ enum DebugSettingsPersistenceAudit {
                 expectEvents(["app"], 0, "Save each shelf change once")
             }
         } else { failures.append("Missing screenshot automation switch") }
+        if let stepper = settings.modeControls.extra.topShelfLimitStepper {
+            let legacy = try? JSONDecoder().decode(AppConfig.self, from: Data("{}".utf8))
+            let low = try? JSONDecoder().decode(AppConfig.self, from: Data(#"{"topShelfMaxItems":1}"#.utf8))
+            let high = try? JSONDecoder().decode(AppConfig.self, from: Data(#"{"topShelfMaxItems":999}"#.utf8))
+            expect(legacy?.topShelfMaxItems == 24 && low?.topShelfMaxItems == 8 && high?.topShelfMaxItems == 200, "Top shelf limit must decode with 24 default and 8–200 clamping")
+            expect(stepper.field.stringValue == "24" && GeekAccessibility.name(of: stepper.field) == L("顶部暂存架最多显示"), "Top shelf limit stepper label and default mismatch")
+            stepper.onStep?(1)
+            expect(appConfig.topShelfMaxItems == 28 && stepper.field.stringValue == "28", "Top shelf limit stepper should step by 4 under 32")
+            expectEvents(["app"], 0, "Save stepped top shelf limit once")
+            appConfig.topShelfMaxItems = 60
+            settings.refreshGeneralPageUI()
+            let rt = (try? JSONEncoder().encode(appConfig)).flatMap { try? JSONDecoder().decode(AppConfig.self, from: $0) }
+            expect(stepper.field.stringValue == "60" && rt?.topShelfMaxItems == 60, "Top shelf limit 60 must round-trip")
+            appConfig.topShelfMaxItems = TopShelfItemLimitPolicy.defaultLimit
+            settings.refreshGeneralPageUI()
+        } else { failures.append("Missing top shelf limit stepper") }
+        failures += auditShelfStoreLimit()
         // 只有一个持久化选项。旧开关与未知值都能回退，不把刷新 UI 当成用户操作。
         func decodedMode(_ json: String) -> AutoSnapMode? {
             (try? JSONDecoder().decode(AppConfig.self, from: Data(json.utf8)))?.autoSnapMode
@@ -742,6 +759,32 @@ enum DebugSettingsPersistenceAudit {
         let deadline = Date().addingTimeInterval(1)
         while closes == 0 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         guard closes == 1, !win.isVisible, writes == 2 else { return ["Settings must close exactly once after a normal app switch"] }
+        return []
+    }
+
+    private static func auditShelfStoreLimit() -> [String] {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("msnip-shelf-limit-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: dir) }
+        let ring = CaptureHistoryRing(directoryURL: dir.appendingPathComponent("history", isDirectory: true), maxCount: 80)
+        let store = ShelfStore(storeURL: dir.appendingPathComponent("shelf.json"))
+        guard let ctx = CGContext(data: nil, width: 16, height: 12, bitsPerComponent: 8, bytesPerRow: 64,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let cg = ctx.makeImage() else { return ["Missing shelf audit image"] }
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        guard let keptOld = ring.record(cgImage: cg, scaleFactor: 2, date: t0, forShelf: { _ in }) else { return ["Failed to record kept shelf entry"] }
+        for i in 1...65 { _ = ring.record(cgImage: cg, scaleFactor: 2, date: t0.addingTimeInterval(Double(i))) }
+        ring.flushPendingWrites()
+        store.maxAutoItems = 8
+        let small = store.mergedItems(historyRing: ring)
+        guard small.count == 9 && small.contains(where: { $0.id == keptOld.id }) else {
+            return ["ShelfStore limit 8 must keep older manual item without evicting it (got \(small.count))"]
+        }
+        store.maxAutoItems = 60
+        let large = store.mergedItems(historyRing: ring)
+        guard large.count == 61 && large.contains(where: { $0.id == keptOld.id }) else {
+            return ["ShelfStore limit 60 must return 60 auto + 1 older manual item (got \(large.count))"]
+        }
         return []
     }
 }
