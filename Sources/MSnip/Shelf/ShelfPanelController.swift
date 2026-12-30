@@ -8,8 +8,8 @@ import MSnipCore
 @MainActor
 final class ShelfPanelController: NSObject {
     static let panelHeight: CGFloat = 98.0
-    /// 右侧操作栏宽度（英文计数与「Collage / PDF」更长，略放宽）
-    static var railWidth: CGFloat { MSnipL10n.usesEnglish ? 128.0 : 112.0 }
+    /// 右侧操作栏宽度（含「展开网格 / 钉住 / 关闭」三枚图标，英文计数与「Collage」更长，略放宽）
+    static var railWidth: CGFloat { MSnipL10n.usesEnglish ? 150.0 : 130.0 }
     static let cardGap: CGFloat = 7.0
 
     var onCopyHistory: ((CaptureHistoryEntry) -> Void)?
@@ -26,17 +26,23 @@ final class ShelfPanelController: NSObject {
 
     private(set) lazy var store = ShelfStore()
     unowned let historyRing: CaptureHistoryRing
-    private let edgeWatcher = ShelfEdgeWatcher()
+    let edgeWatcher = ShelfEdgeWatcher()
 
     var panel: NSPanel?
     var effectView: MSnipGlassBackdropView?
-    fileprivate var rootView: ShelfClotheslineView?
+    var rootView: ShelfClotheslineView?
     var scrollView: ShelfHorizontalScrollView?
     var stripView: GeekFlippedView?
     var railView: ShelfActionRailView?
     var leftNavBtn: GeekCustomDrawView?
     var rightNavBtn: GeekCustomDrawView?
     var emptyLabel: NSTextField?
+    var gridScrollView: NSScrollView?
+    var gridDocView: GeekCustomDrawView?
+    var gridPlan: ShelfGridPlan = .empty
+    var cachedAllItems: [ShelfCardItem] = []
+    var isExpanded = false
+    var activeFilter: ShelfFilterKind = .all
     weak var activeHoveredCard: ShelfCardView?
     var selectedItemIDs: [UUID] = []
     private var contextMenuItem: ShelfCardItem?
@@ -44,7 +50,7 @@ final class ShelfPanelController: NSObject {
     var isPinnedOpen = false
     private var manuallyHidden = false
     private(set) var isVisible = false
-    private var activeScreenFrame: NSRect?
+    var activeScreenFrame: NSRect?
     private var lastTriggerAnchorX: CGFloat?
     var hoverGlobalMonitor: Any?
     var hoverLocalMonitor: Any?
@@ -77,12 +83,17 @@ final class ShelfPanelController: NSObject {
         edgeWatcher.panelScreenFrameProvider = { [weak self] in self?.activeScreenFrame }
         edgeWatcher.isPinnedProvider = { [weak self] in self?.isPinnedOpen ?? false }
         edgeWatcher.isVisibleProvider = { [weak self] in self?.isVisible ?? false }
+        edgeWatcher.isExpandedProvider = { [weak self] in self?.isExpanded ?? false }
+        edgeWatcher.onCollapseExpanded = { [weak self] in self?.setExpanded(false, animated: true) }
         appearanceObserver = NotificationCenter.default.addObserver(forName: .msnipAppearanceDidChange, object: nil, queue: .main) { [weak self] _ in
             runOnMain { [weak self] in self?.applyTheme() }
         }
     }
 
-    deinit { if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) } }
+    deinit {
+        if let obs = appearanceObserver { NotificationCenter.default.removeObserver(obs) }
+        NotificationCenter.default.removeObserver(self)
+    }
 
     func configureTrigger(mode: TopShelfTriggerMode, zone: TopShelfTriggerZone) {
         let modeChanged = (edgeWatcher.triggerMode != mode)
@@ -130,13 +141,14 @@ final class ShelfPanelController: NSObject {
     func show(on screen: NSScreen? = nil, peekDuration: TimeInterval = 0, fromHotkey: Bool = false, triggerAnchorX: CGFloat? = nil) {
         guard let targetScreen = screen ?? screenUnderCursor() else { return }
         idleTeardownWork?.cancel(); idleTeardownWork = nil
+        if !isVisible { resetExpandedState() }
         activeScreenFrame = targetScreen.frame
         lastTriggerAnchorX = fromHotkey ? nil : triggerAnchorX
         ensurePanelBuilt()
         guard let panel else { return }
         applyTheme()
         let items = store.mergedItems(historyRing: historyRing)
-        let targetRect = computePanelFrame(forItemCount: items.count, on: targetScreen)
+        let targetRect = computePanelFrame(for: items, on: targetScreen)
         layoutPanel(in: isVisible ? targetRect : targetRect.offsetBy(dx: 0, dy: 14))
         populateCards(items)
         // 仅在短暂自动收起悬停期内保活，常驻/钉住/热键打开均不阻止 macOS App Nap 节能
@@ -178,7 +190,10 @@ final class ShelfPanelController: NSObject {
         endInteractiveActivity()
         if manual { manuallyHidden = true }
         clearAllHoverStates()
-        guard isVisible, let panel else { return }
+        guard isVisible, let panel else {
+            resetExpandedState()
+            return
+        }
         isVisible = false
         // 锁屏时淡出动画的完成回调可能推迟到解锁，空闲时间从收起时算。
         scheduleIdlePanelTeardown()
@@ -190,7 +205,9 @@ final class ShelfPanelController: NSObject {
             MainActor.assumeIsolated {
                 guard let self, let panel, self.panel === panel, !self.isVisible else { return }
                 panel.orderOut(nil)
-                self.stripView?.subviews.forEach { $0.removeFromSuperview() }
+                self.resetExpandedState()
+                self.stripView?.subviews = []
+                self.gridDocView?.subviews = []
             }
         })
     }
@@ -202,10 +219,14 @@ final class ShelfPanelController: NSObject {
             MainActor.assumeIsolated {
                 guard let self, !self.isVisible else { return }
                 self.idleTeardownWork = nil
+                NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
                 self.panel?.discardAnimatedPanel()
                 self.panel = nil
                 self.effectView = nil; self.rootView = nil; self.scrollView = nil; self.stripView = nil
                 self.railView = nil; self.leftNavBtn = nil; self.rightNavBtn = nil; self.emptyLabel = nil
+                self.gridScrollView = nil; self.gridDocView = nil
+                self.cachedAllItems = []
+                self.resetExpandedState()
                 self.activeHoveredCard = nil
                 self.historyRing.releaseShelfThumbnailCache()
                 MemoryRelief.schedule(delay: 0.05)
@@ -245,7 +266,7 @@ final class ShelfPanelController: NSObject {
     func reloadCards() {
         let items = store.mergedItems(historyRing: historyRing)
         if isVisible, let scr = NSScreen.screens.first(where: { activeScreenFrame == $0.frame }) ?? screenUnderCursor() {
-            layoutPanel(in: computePanelFrame(forItemCount: items.count, on: scr))
+            layoutPanel(in: computePanelFrame(for: items, on: scr, anchorTopY: panel?.frame.maxY))
         }
         populateCards(items)
     }
@@ -259,10 +280,10 @@ final class ShelfPanelController: NSObject {
 
     // MARK: - Construction & Layout
 
-    private func computePanelFrame(forItemCount count: Int, on screen: NSScreen) -> NSRect {
+    func computePanelFrame(for items: [ShelfCardItem], on screen: NSScreen, anchorTopY: CGFloat? = nil) -> NSRect {
         let maxW = min(1140.0, screen.frame.width - 40.0)
         let w = ShelfTriggerGeometry.dockPanelWidth(
-            itemCount: count,
+            itemCount: items.count,
             cardWidth: ShelfCardView.cardSize.width,
             cardGap: Self.cardGap,
             railWidth: Self.railWidth,
@@ -277,8 +298,16 @@ final class ShelfPanelController: NSObject {
             triggerAnchorX: lastTriggerAnchorX,
             avoidNotch: avoidNotch
         )
-        let y = round(screen.visibleFrame.maxY - h - 3.0)
-        return NSRect(x: x, y: y, width: w, height: h)
+        let y = round((anchorTopY ?? (screen.visibleFrame.maxY - 3.0)) - h)
+        let collapsed = NSRect(x: x, y: y, width: w, height: h)
+        guard isExpanded else { return collapsed }
+        let expandedW = min(maxW, max(w, min(maxW, 880.0)))
+        let (_, plan) = buildGridPlan(for: items, width: expandedW)
+        let targetH = ShelfGridMetrics.expandedPanelHeight(contentHeight: plan.contentHeight, screenVisibleHeight: screen.visibleFrame.height, cardHeight: ShelfCardView.cardSize.height)
+        let anchorRect = (anchorTopY != nil && panel != nil)
+            ? NSRect(x: panel!.frame.minX, y: anchorTopY! - panel!.frame.height, width: panel!.frame.width, height: panel!.frame.height)
+            : collapsed
+        return ShelfGridMetrics.expandedPanelFrame(collapsedFrame: anchorRect, targetWidth: expandedW, targetHeight: targetH, screenFrame: screen.frame)
     }
 
     private func ensurePanelBuilt() {
@@ -298,14 +327,7 @@ final class ShelfPanelController: NSObject {
 
         let root = ShelfClotheslineView(frame: initRect)
         root.autoresizingMask = [.width, .height]
-        root.onPointerMoved = { [weak self] in self?.syncHoverWithCurrentMouse() }
-        root.onPointerExited = { [weak self] in self?.clearAllHoverStates() }
-        root.onDropFiles = { [weak self] urls in self?.addFiles(urls) }
-        root.onDropImage = { [weak self] cg in
-            guard let self else { return }
-            self.shelve(cg, scale: NSScreen.main?.backingScaleFactor ?? 2.0)
-        }
-        root.onDropText = { [weak self] txt in self?.shelveText(txt) }
+        root.controller = self
         host.addSubview(root)
 
         let sv = ShelfHorizontalScrollView(frame: .zero)
@@ -315,18 +337,7 @@ final class ShelfPanelController: NSObject {
         sv.documentView = strip; root.addSubview(sv)
 
         let rail = ShelfActionRailView(frame: .zero)
-        rail.onTogglePin = { [weak self] in
-            guard let self else { return }
-            self.isPinnedOpen.toggle(); self.railView?.isPinned = self.isPinnedOpen
-            if self.isPinnedOpen {
-                self.edgeWatcher.stopTransientTimers(); self.endInteractiveActivity(); self.stopVisibleHoverMonitors()
-            } else if self.triggerMode != .alwaysShown {
-                self.edgeWatcher.startAutoHideWatch(peekDuration: 0, fromHotkey: false); self.startVisibleHoverMonitors()
-            }
-        }
-        rail.onClose = { [weak self] in self?.isPinnedOpen = false; self?.railView?.isPinned = false; self?.hide(manual: true) }
-        rail.onAddClipboard = { [weak self] in self?.addFromClipboard() }
-        rail.onOpenCollage = { [weak self] in self?.triggerCollageStudio() }
+        rail.controller = self
         root.addSubview(rail)
 
         func makeNavArrow(symbol: String, tip: String, deltaX: CGFloat) -> GeekCustomDrawView {
@@ -352,139 +363,24 @@ final class ShelfPanelController: NSObject {
         let empty = NSTextField(labelWithString: L("可拖入图片、文件或文字"))
         empty.font = .systemFont(ofSize: 11.5, weight: .regular); empty.alignment = .center; root.addSubview(empty)
 
+        let gsv = NSScrollView(frame: .zero)
+        gsv.configureOverlayScroll(vertical: true, horizontalElasticity: .none)
+        gsv.contentView.postsBoundsChangedNotifications = true
+        gsv.isHidden = true
+        let doc = GeekCustomDrawView(flipped: true) { [weak self] _, ctx, rect in self?.drawGridSections(in: ctx, rect: rect) }
+        gsv.documentView = doc; root.addSubview(gsv)
+        NotificationCenter.default.addObserver(self, selector: #selector(onGridScrollBoundsChanged), name: NSView.boundsDidChangeNotification, object: gsv.contentView)
+
         p.contentView = host
         panel = p; effectView = ev; rootView = root; scrollView = sv; stripView = strip
         railView = rail; leftNavBtn = lBtn; rightNavBtn = rBtn; emptyLabel = empty
+        gridScrollView = gsv; gridDocView = doc
     }
 
 }
 
-// MARK: - 暂存架视觉容器与卡片网格
-
-/// 顶部紧凑暂存条根容器：负责高通透毛玻璃底衬、内圈微高光描边、右侧精致竖向分割线与拖入高亮
-private final class ShelfClotheslineView: NSView {
-    var onDropFiles: (([URL]) -> Void)?
-    var onDropImage: ((CGImage) -> Void)?
-    var onDropText: ((String) -> Void)?
-    var onPointerMoved: (() -> Void)?
-    var onPointerExited: (() -> Void)?
-    var dividerX: CGFloat = 0 { didSet { if abs(oldValue - dividerX) > 0.5 { needsDisplay = true } } }
-
-    private var isDragTargeted = false { didSet { if oldValue != isDragTargeted { needsDisplay = true } } }
-
-    override var isFlipped: Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        registerForDraggedTypes([.fileURL, .png, .tiff, .string])
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        refreshBoundsTrackingArea(mouseMoved: true)
-    }
-
-    override func mouseEntered(with event: NSEvent) { onPointerMoved?() }
-    override func mouseMoved(with event: NSEvent) { onPointerMoved?() }
-    override func mouseExited(with event: NSEvent) { onPointerExited?() }
-
-    @available(*, unavailable)
-    required convenience init?(coder: NSCoder) { fatalError() }
-
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        isDragTargeted = true; return .copy
-    }
-
-    override func draggingExited(_ sender: NSDraggingInfo?) { isDragTargeted = false }
-
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        isDragTargeted = false
-        let pb = sender.draggingPasteboard
-        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            onDropFiles?(urls); return true
-        }
-        if let raw = pb.data(forType: .png) ?? pb.data(forType: .tiff),
-           let ns = NSImage(data: raw), let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            onDropImage?(ImageTransform.detachedCopy(cg)); return true
-        }
-        if let txt = pb.string(forType: .string), !txt.trimmed.isEmpty {
-            onDropText?(txt); return true
-        }
-        return false
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let isDark = GeekTheme.isDark
-
-        // 1) 经典模式下保留柔和毛玻璃润色与内圈镜面细边；磨砂/液态玻璃模式由底层 MSnipGlassBackdropView 统一呈现
-        if !GeekTheme.usesGlassSurface {
-            let tint = isDark
-                ? MSnipUITheme.rgba(0x1C1F269E)
-                : MSnipUITheme.rgba(0xF7F9FBB8)
-            ctx.setFillColor(tint.cgColor)
-            ctx.fill(bounds)
-
-            ctx.strokeRoundedRect(bounds.insetBy(dx: 0.9, dy: 0.9), radius: 13.2, color: (isDark ? MSnipUITheme.rgba(0xFFFFFF1C) : MSnipUITheme.rgba(0xFFFFFF9E)).cgColor, lineWidth: 0.75)
-        }
-
-        // 3) 右侧实用工具列精致竖向分割线
-        if dividerX > 10 && dividerX < bounds.width - 10 {
-            ctx.setFillColor((isDark ? MSnipUITheme.rgba(0xFFFFFF1A) : MSnipUITheme.rgba(0x00000014)).cgColor)
-            ctx.fill(CGRect(x: floor(dividerX) + 0.5, y: 11, width: 1, height: bounds.height - 22))
-        }
-
-        // 4) 拖入文件/文字时的虚线高亮反馈
-        guard isDragTargeted else { return }
-        let r = bounds.insetBy(dx: 2.5, dy: 2.5)
-        let path = CGPath(roundedRect: r, cornerWidth: 12, cornerHeight: 12, transform: nil)
-        ctx.saveGState()
-        ctx.setFillColor(GeekTheme.accent.withAlphaComponent(isDark ? 0.16 : 0.10).cgColor)
-        ctx.addPath(path); ctx.fillPath()
-        ctx.setStrokeColor(GeekTheme.accent.withAlphaComponent(0.92).cgColor)
-        ctx.setLineWidth(1.8); ctx.setLineDash(phase: 0, lengths: [6, 4])
-        ctx.addPath(path); ctx.strokePath()
-        ctx.restoreGState()
-    }
-}
-
-/// 顶部实用暂存条布局、翻页对称指示与卡片填充扩展
+/// 顶部实用暂存条主题、多选、预览、右键与拼图扩展
 extension ShelfPanelController {
-    /// 先调窗口，再按内容区排版。根视图和材质层由 AppKit 自动伸缩，提前手动设宽会重复加上宽度差。
-    private func layoutPanel(in rect: NSRect) {
-        guard let panel, let rootView else { return }
-        if panel.frame != rect { panel.setFrame(rect, display: false) }
-        let h = rootView.bounds.height
-        let railX = rootView.bounds.width - Self.railWidth
-        rootView.dividerX = railX
-
-        // 右侧精炼控制列（10pt 呼吸留白）
-        railView?.frame = NSRect(x: railX + 9, y: 8, width: Self.railWidth - 18, height: h - 16)
-
-        leftNavBtn?.frame = NSRect(x: 3, y: 7, width: 22, height: h - 14)
-        rightNavBtn?.frame = NSRect(x: railX - 25, y: 7, width: 22, height: h - 14)
-        if let el = emptyLabel { GeekTheme.placeCentered(el, x: 14, width: railX - 28, centerY: h * 0.5) }
-        applyScrollFrame(railX: railX, height: h, hasOverflow: !(leftNavBtn?.isHidden ?? true) || !(rightNavBtn?.isHidden ?? true))
-    }
-
-    func applyScrollFrame(railX: CGFloat, height h: CGFloat, hasOverflow: Bool) {
-        let inset: CGFloat = hasOverflow ? 27 : 8
-        scrollView?.frame = NSRect(x: inset, y: 7, width: max(60, railX - inset * 2), height: h - 14)
-    }
-
-    func updateScrollNavButtons() {
-        guard let sv = scrollView, let doc = sv.documentView, let root = rootView else { return }
-        let railX = root.dividerX
-        let overflow = doc.frame.width > (railX - 16) + 2
-        applyScrollFrame(railX: railX, height: root.bounds.height, hasOverflow: overflow)
-        let maxX = max(0, doc.frame.width - sv.contentView.bounds.width)
-        let curX = sv.contentView.bounds.origin.x
-        leftNavBtn?.isHidden = !overflow
-        rightNavBtn?.isHidden = !overflow
-        leftNavBtn?.isControlEnabled = curX > 2
-        rightNavBtn?.isControlEnabled = curX < maxX - 2
-    }
-
     func setMenuTrackingPaused(_ paused: Bool) {
         edgeWatcher.isPausedForMenuTracking = paused
     }
@@ -504,45 +400,14 @@ extension ShelfPanelController {
         if let rootView { ResultWindowChrome.invalidateSubtree(rootView) }
     }
 
-    func populateCards(_ items: [ShelfCardItem]) {
-        guard let stripView, let scrollView else { return }
-        activeHoveredCard = nil
-        let validIDs = items.map(\.id)
-        selectedItemIDs.removeAll { !validIDs.contains($0) }
-        stripView.subviews.forEach { $0.removeFromSuperview() }
-        railView?.itemCount = items.count
-        railView?.selectedCount = selectedItemIDs.count
-        railView?.isPinned = isPinnedOpen
-        emptyLabel?.isHidden = !items.isEmpty
-
-        let cardW = ShelfCardView.cardSize.width, cardH = ShelfCardView.cardSize.height
-        var x: CGFloat = 0
-        let tf = DateFormatter(); tf.dateFormat = "HH:mm"
-        for item in items {
-            let card = buildCardView(for: item, timeFormatter: tf)
-            card.selectionOrder = selectedItemIDs.firstIndex(of: item.id).map { $0 + 1 }
-            card.onHoverStart = { [weak self] c in self?.setActiveHoveredCard(c) }
-            card.onToggleSelect = { [weak self] it in self?.toggleSelection(for: it) }
-            card.onPreview = { [weak self] it in self?.handlePreview(it) }
-            card.onContextMenu = { [weak self] it, ev in self?.handleContextMenu(it, with: ev) }
-            card.frame = NSRect(x: x, y: 0, width: cardW, height: cardH)
-            stripView.addSubview(card)
-            x += cardW + Self.cardGap
-        }
-        let totalW = max(0, x - (items.isEmpty ? 0 : Self.cardGap))
-        stripView.frame = NSRect(x: 0, y: 0, width: max(scrollView.bounds.width, totalW), height: cardH)
-        updateScrollNavButtons()
-        if isVisible { syncHoverWithCurrentMouse() }
-    }
-
     func toggleSelection(for item: ShelfCardItem) {
         if let idx = selectedItemIDs.firstIndex(of: item.id) {
             selectedItemIDs.remove(at: idx)
         } else {
             selectedItemIDs.append(item.id)
         }
-        if let stripView {
-            for case let card as ShelfCardView in stripView.subviews {
+        if let views = (isExpanded ? gridDocView : stripView)?.subviews {
+            for case let card as ShelfCardView in views {
                 card.selectionOrder = selectedItemIDs.firstIndex(of: card.item.id).map { $0 + 1 }
             }
         }
@@ -550,7 +415,10 @@ extension ShelfPanelController {
     }
 
     func handlePreview(_ target: ShelfCardItem) {
-        let displayed = stripView?.subviews.compactMap { ($0 as? ShelfCardView)?.item } ?? []
+        var displayed: [ShelfCardItem] = []
+        if let views = (isExpanded ? gridDocView : stripView)?.subviews {
+            for case let card as ShelfCardView in views { displayed.append(card.item) }
+        }
         let items = displayed.isEmpty ? store.mergedItems(historyRing: historyRing) : displayed
         let ring = historyRing
         let defaultScale = NSScreen.main?.backingScaleFactor ?? 2.0
@@ -563,7 +431,7 @@ extension ShelfPanelController {
             case .custom(let custom) where custom.kind == .file:
                 guard let path = custom.filePath, FileManager.default.fileExists(atPath: path) else { continue }
                 let url = URL(fileURLWithPath: path)
-                guard ShelfStore.imageExtensions.contains(url.pathExtension.lowercased()) else { continue }
+                guard ShelfFilterKind.isImageExtension(url.pathExtension) else { continue }
                 let src = HistoryPreviewController.Source(
                     title: custom.title, pixelWidth: 0, pixelHeight: 0, scaleFactor: defaultScale,
                     fileURL: url,
@@ -606,7 +474,7 @@ extension ShelfPanelController {
         return menu
     }
 
-    private func handleContextMenu(_ item: ShelfCardItem, with event: NSEvent) {
+    func handleContextMenu(_ item: ShelfCardItem, with event: NSEvent) {
         guard isVisible, panel?.isVisible == true, let host = rootView, let menu = buildContextMenu(for: item) else { return }
         NSMenu.popUpContextMenu(menu, with: event, for: host)
     }
@@ -671,37 +539,6 @@ extension ShelfPanelController {
     func clearAllHoverStates() {
         if let prev = activeHoveredCard { prev.clearHover(); activeHoveredCard = nil }
         railView?.clearHover()
-    }
-
-    func syncHoverWithCurrentMouse() {
-        guard isVisible, let panel else { return }
-        let screenPt = NSEvent.mouseLocation
-        guard ShelfTriggerGeometry.containsInclusive(panel.frame.insetBy(dx: -4, dy: -4), point: screenPt) else {
-            clearAllHoverStates()
-            return
-        }
-        let winPt = panel.convertPoint(fromScreen: screenPt)
-        railView?.syncHover(atWindowPoint: winPt)
-
-        guard let sv = scrollView, let strip = stripView else { return }
-        let visibleScrollRect = sv.convert(sv.bounds, to: nil)
-        guard visibleScrollRect.contains(winPt) else {
-            if let prev = activeHoveredCard { prev.clearHover(); activeHoveredCard = nil }
-            return
-        }
-        let sp = strip.convert(winPt, from: nil)
-        let step = ShelfCardView.cardSize.width + Self.cardGap
-        let idx = Int(floor(sp.x / step))
-        if idx >= 0, idx < strip.subviews.count,
-           let card = strip.subviews[idx] as? ShelfCardView {
-            let lp = card.convert(winPt, from: nil)
-            if card.bounds.contains(lp) {
-                setActiveHoveredCard(card)
-                card.updateHover(at: lp)
-                return
-            }
-        }
-        if let prev = activeHoveredCard { prev.clearHover(); activeHoveredCard = nil }
     }
 }
 
@@ -781,13 +618,34 @@ extension ShelfPanelController {
                 failures.append("Shelf: could not build mixed preview cards")
             }
         }
+        // 审计展开态：顶边锁死（ΔY_top = 0px）、4 胶囊筛选切换、收起复原与 200 项懒加载
+        shelf.layoutPanel(in: NSRect(x: 100, y: 780, width: 740, height: panelHeight))
+        shelf.populateCards(items)
+        let topBeforeExpand = shelf.panel?.frame.maxY ?? 0
+        shelf.setExpanded(true, animated: false, overrideItems: items)
+        host.layoutSubtreeIfNeeded()
+        if !shelf.isExpanded || abs((shelf.panel?.frame.maxY ?? 0) - topBeforeExpand) > 0.5 {
+            failures.append("Shelf: expanded panel top edge drifted (ΔY_top != 0)")
+        }
+        if shelf.railView?.isExpanded != true || shelf.gridScrollView?.isHidden != false {
+            failures.append("Shelf: expanded header or grid scroll view hidden")
+        }
+        DebugSettingsSnapshot.writePNG(host, named: "\(suffix)-shelf-expanded", to: dir, background: GeekTheme.windowBg)
+        shelf.selectFilter(.recordings)
+        if shelf.emptyLabel?.isHidden != false {
+            failures.append("Shelf: empty recording filter should show empty label")
+        }
+        shelf.setExpanded(false, animated: false, overrideItems: items)
+        if shelf.isExpanded || abs((shelf.panel?.frame.maxY ?? 0) - topBeforeExpand) > 0.5 {
+            failures.append("Shelf: collapsed panel top edge drifted")
+        }
         // 不等待动画回调，直接模拟隐藏后满 30 秒的回收。
         shelf.isVisible = true
         shelf.hide(manual: true)
         if let work = shelf.idleTeardownWork {
             work.perform()
             work.cancel()
-            if shelf.panel != nil || shelf.stripView != nil || ring.residentShelfThumbnailCount != 0 {
+            if shelf.panel != nil || shelf.stripView != nil || shelf.gridDocView != nil || ring.residentShelfThumbnailCount != 0 {
                 failures.append("Shelf: hidden panel or thumbnails not released")
             }
         } else { failures.append("Shelf: waiting for the hide animation to schedule cleanup") }

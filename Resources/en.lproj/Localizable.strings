@@ -1320,6 +1320,15 @@
 "剪贴板" = "Clipboard";
 "拼图 (%@)" = "Collage (%@)";
 "拼图" = "Collage";
+"全部" = "All";
+"录屏" = "Recording";
+"已置顶" = "Pinned";
+"今天" = "Today";
+"昨天" = "Yesterday";
+"更早" = "Earlier";
+"展开" = "Expand";
+"收起" = "Collapse";
+"暂无匹配条目" = "No items";
 
 /* Overlay/LongShotSession.swift */
 "长截图 · 在框内上下滚动 (%@ × %@)" = "Scrolling capture · Scroll up or down inside the frame (%@ × %@)";

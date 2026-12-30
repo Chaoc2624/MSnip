@@ -10,8 +10,10 @@ final class ShelfCardView: NSView, NSDraggingSource {
     static let cardSize = NSSize(width: 106, height: 84)
 
     let item: ShelfCardItem
-    private let thumbnail: NSImage?
-    private let thumbCG: CGImage?
+    private var thumbnail: NSImage?
+    private var thumbCG: CGImage?
+    let needsThumbnail: Bool
+    private(set) var hasLoadedThumbnail: Bool
     private let titleText: String
     private let subtitleText: String
     private let symbolName: String?
@@ -22,16 +24,7 @@ final class ShelfCardView: NSView, NSDraggingSource {
     private var isCardHovered = false
     private var hoveredBtnTag: Int?
 
-    var onHoverStart: ((ShelfCardView) -> Void)?
-    var onToggleSelect: ((ShelfCardItem) -> Void)?
-    var onPreview: ((ShelfCardItem) -> Void)?
-    var onContextMenu: ((ShelfCardItem, NSEvent) -> Void)?
-    var onCopy: ((ShelfCardItem) -> Void)?
-    var onEdit: ((ShelfCardItem) -> Void)?
-    var onPin: ((ShelfCardItem) -> Void)?
-    var onOCR: ((ShelfCardItem) -> Void)?
-    var onRemove: ((ShelfCardItem) -> Void)?
-    var dragWriterProvider: ((ShelfCardItem) -> NSPasteboardWriting?)?
+    weak var controller: ShelfPanelController?
 
     var selectionOrder: Int? { didSet { if oldValue != selectionOrder { overlayView.needsDisplay = true } } }
     private var dragStartPoint: NSPoint?
@@ -39,9 +32,11 @@ final class ShelfCardView: NSView, NSDraggingSource {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    init(item: ShelfCardItem, thumbnail: NSImage?, title: String, subtitle: String, symbol: String?, textSnippet: String?, canOCR: Bool, isFileNonImage: Bool = false) {
+    init(item: ShelfCardItem, thumbnail: NSImage?, title: String, subtitle: String, symbol: String?, textSnippet: String?, canOCR: Bool, isFileNonImage: Bool, needsThumbnail: Bool) {
         self.item = item; self.thumbnail = thumbnail
         self.thumbCG = thumbnail?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        self.needsThumbnail = needsThumbnail
+        self.hasLoadedThumbnail = (thumbnail != nil) || !needsThumbnail
         self.titleText = title; self.subtitleText = subtitle; self.symbolName = symbol
         // 五行预览只排版开头一小段。字数、复制、贴图和拖出仍使用完整原文。
         self.textSnippet = textSnippet.map { String($0.prefix(256)) }
@@ -56,6 +51,15 @@ final class ShelfCardView: NSView, NSDraggingSource {
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
+    func setThumbnail(_ image: NSImage?) {
+        hasLoadedThumbnail = true
+        let nextCG = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        guard thumbnail !== image || thumbCG !== nextCG else { return }
+        thumbnail = image
+        thumbCG = nextCG
+        needsDisplay = true
+    }
+
     private func setOverlayHover(active: Bool, btnTag: Int?) {
         guard isCardHovered != active || hoveredBtnTag != btnTag else { return }
         isCardHovered = active; hoveredBtnTag = btnTag
@@ -66,7 +70,7 @@ final class ShelfCardView: NSView, NSDraggingSource {
 
     func updateHover(at localPoint: CGPoint) {
         guard bounds.contains(localPoint) else { clearHover(); return }
-        onHoverStart?(self)
+        controller?.setActiveHoveredCard(self)
         let hit = actionSlots().slots.first(where: { $0.rect.contains(localPoint) })?.tag
         setOverlayHover(active: true, btnTag: hit)
         switch hit {
@@ -96,16 +100,16 @@ final class ShelfCardView: NSView, NSDraggingSource {
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.intersection([.control, .command, .option]) == .control, canOCR {
             dragStartPoint = nil
-            onPreview?(item)
+            controller?.handlePreview(item)
             return
         }
         let p = convert(event.locationInWindow, from: nil)
         if let hit = actionSlots().slots.first(where: { $0.rect.contains(p) }) {
             switch hit.tag {
-            case 3: onEdit?(item)
-            case 0: onPin?(item)
-            case 1: onOCR?(item)
-            case 2: onRemove?(item)
+            case 3: controller?.handleEdit(item)
+            case 0: controller?.handlePin(item)
+            case 1: controller?.handleOCR(item)
+            case 2: controller?.handleRemove(item)
             default: break
             }
             return
@@ -118,7 +122,7 @@ final class ShelfCardView: NSView, NSDraggingSource {
         let cur = convert(event.locationInWindow, from: nil)
         guard hypot(cur.x - start.x, cur.y - start.y) >= 5.0 else { return }
         dragStartPoint = nil
-        guard let writer = dragWriterProvider?(item) else { return }
+        guard let writer = controller?.pasteboardWriter(for: item) else { return }
         let di = NSDraggingItem(pasteboardWriter: writer)
         let dragImg = thumbnail ?? NSImage(size: NSSize(width: 64, height: 46))
         di.setDraggingFrame(NSRect(x: cur.x - 32, y: cur.y - 23, width: 64, height: 46), contents: dragImg)
@@ -128,16 +132,17 @@ final class ShelfCardView: NSView, NSDraggingSource {
     override func mouseUp(with event: NSEvent) {
         guard dragStartPoint != nil else { return }
         dragStartPoint = nil
-        if event.modifierFlags.contains(.command) { onToggleSelect?(item); return }
-        onCopy?(item)
+        if event.modifierFlags.contains(.command) { controller?.toggleSelection(for: item); return }
+        if event.clickCount == 2, canOCR { controller?.handlePreview(item); return }
+        controller?.handleCopy(item)
     }
 
     override func rightMouseDown(with event: NSEvent) {
         dragStartPoint = nil
         if canOCR {
-            onPreview?(item)
-        } else if let onContextMenu {
-            onContextMenu(item, event)
+            controller?.handlePreview(item)
+        } else if let controller {
+            controller.handleContextMenu(item, with: event)
         } else {
             super.rightMouseDown(with: event)
         }
@@ -330,40 +335,66 @@ final class ShelfHorizontalScrollView: NSScrollView {
 
 // MARK: - 暂存架顶栏与卡片操作控件
 
-/// 顶部暂存条右侧精炼控制列（原生毛玻璃调和色调 + SF Symbols 图标，彻底取代刺眼白底按钮块）
+/// 顶部暂存条控制栏：单行态居右竖排，展开态自动切换为顶栏横排（左 4 过滤胶囊 + 右核心操作），复用全部绘制与状态机
 final class ShelfActionRailView: NSView {
     var itemCount: Int = 0 { didSet { if oldValue != itemCount { needsDisplay = true } } }
     var selectedCount: Int = 0 { didSet { if oldValue != selectedCount { needsDisplay = true } } }
     var isPinned: Bool = false { didSet { if oldValue != isPinned { needsDisplay = true } } }
+    var isExpanded: Bool = false { didSet { if oldValue != isExpanded { hoveredTag = -1; pressedTag = -1; needsDisplay = true } } }
+    var activeFilter: ShelfFilterKind = .all { didSet { if oldValue != activeFilter { needsDisplay = true } } }
+    var filterCounts: ShelfFilterCounts = ShelfFilterCounts(all: 0) { didSet { needsDisplay = true } }
 
-    var onTogglePin: (() -> Void)?
-    var onClose: (() -> Void)?
-    var onAddClipboard: (() -> Void)?
-    var onOpenCollage: (() -> Void)?
+    weak var controller: ShelfPanelController?
 
-    private enum Slot: Int, CaseIterable { case pin, close, clipboard, collage }
-    private var hoveredSlot: Slot? { didSet { if oldValue != hoveredSlot { needsDisplay = true; syncToolTip() } } }
-    private var pressedSlot: Slot? { didSet { if oldValue != pressedSlot { needsDisplay = true } } }
+    // tag: 0...3 = filter, 4 = expand/collapse, 5 = pin, 6 = close, 7 = clipboard, 8 = collage
+    private var hoveredTag: Int = -1 { didSet { if oldValue != hoveredTag { needsDisplay = true; syncToolTip() } } }
+    private var pressedTag: Int = -1 { didSet { if oldValue != pressedTag { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private func rect(for slot: Slot) -> CGRect {
+    private func slotRects() -> [CGRect] {
+        var rects = Array(repeating: CGRect.zero, count: 9)
         let w = bounds.width
-        switch slot {
-        case .close:     return CGRect(x: w - 21, y: 0, width: 21, height: 21)
-        case .pin:       return CGRect(x: w - 45, y: 0, width: 21, height: 21)
-        case .clipboard: return CGRect(x: 0, y: 27, width: w, height: 25)
-        case .collage:   return CGRect(x: 0, y: 57, width: w, height: 25)
+        if !isExpanded {
+            rects[6] = CGRect(x: w - 21, y: 0, width: 21, height: 21)
+            rects[5] = CGRect(x: w - 44, y: 0, width: 21, height: 21)
+            rects[4] = CGRect(x: w - 67, y: 0, width: 21, height: 21)
+            rects[7] = CGRect(x: 0, y: 27, width: w, height: 25)
+            rects[8] = CGRect(x: 0, y: 57, width: w, height: 25)
+            return rects
         }
+        let pillH: CGFloat = 24, pillY = round((bounds.height - pillH) * 0.5)
+        var rx = w - 10
+        rx -= 24; rects[6] = CGRect(x: rx, y: pillY, width: 24, height: pillH); rx -= 28
+        rects[4] = CGRect(x: rx, y: pillY, width: 24, height: pillH); rx -= 28
+        rects[5] = CGRect(x: rx, y: pillY, width: 24, height: pillH); rx -= 6
+        let en = MSnipL10n.usesEnglish
+        let cw: CGFloat = selectedCount > 0 ? (en ? 92 : 76) : (en ? 76 : 62)
+        rx -= cw; rects[8] = CGRect(x: rx, y: pillY, width: cw, height: pillH); rx -= 6
+        let clipW: CGFloat = en ? 84 : 68
+        rx -= clipW; rects[7] = CGRect(x: rx, y: pillY, width: clipW, height: pillH)
+        let maxR = rx - 10, font = NSFont.systemFont(ofSize: 11.0, weight: .medium)
+        var lx: CGFloat = 12
+        for raw in 0..<4 {
+            let k = ShelfFilterKind(rawValue: raw)!
+            let fw = min(ceil(GeekTheme.measureTextWidth("\(k.title) \(filterCounts[k])", font: font)) + 16, maxR - lx)
+            if fw < 28 { break }
+            rects[raw] = CGRect(x: lx, y: pillY, width: fw, height: pillH); lx += fw + 6
+        }
+        return rects
     }
 
-    private func hitSlot(at pt: CGPoint) -> Slot? {
-        Slot.allCases.first { rect(for: $0).contains(pt) }
+    private var collageLabel: String { selectedCount > 0 ? L("拼图 (%@)", selectedCount) : L("拼图") }
+
+    private func hitTag(at pt: CGPoint) -> Int {
+        let rects = slotRects()
+        for tag in 0..<9 where !rects[tag].isEmpty && rects[tag].contains(pt) { return tag }
+        return -1
     }
 
     override func resetCursorRects() {
-        for s in Slot.allCases { addCursorRect(rect(for: s), cursor: .pointingHand) }
+        for r in slotRects() where !r.isEmpty { addCursorRect(r, cursor: .pointingHand) }
     }
 
     override func updateTrackingAreas() {
@@ -372,23 +403,23 @@ final class ShelfActionRailView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        hoveredSlot = hitSlot(at: convert(event.locationInWindow, from: nil))
+        hoveredTag = hitTag(at: convert(event.locationInWindow, from: nil))
     }
 
-    override func mouseExited(with event: NSEvent) { hoveredSlot = nil; pressedSlot = nil }
+    override func mouseExited(with event: NSEvent) { hoveredTag = -1; pressedTag = -1 }
 
     func clearHover() {
-        if hoveredSlot != nil { hoveredSlot = nil }
+        if hoveredTag >= 0 { hoveredTag = -1 }
     }
 
     func syncHover(atWindowPoint winPt: CGPoint) {
         let lp = convert(winPt, from: nil)
-        hoveredSlot = bounds.contains(lp) ? hitSlot(at: lp) : nil
+        hoveredTag = bounds.contains(lp) ? hitTag(at: lp) : -1
     }
 
     override func mouseDown(with event: NSEvent) {
         FloatingTooltipHUD.hide(for: self)
-        pressedSlot = hitSlot(at: convert(event.locationInWindow, from: nil))
+        pressedTag = hitTag(at: convert(event.locationInWindow, from: nil))
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -397,76 +428,74 @@ final class ShelfActionRailView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        let up = hitSlot(at: convert(event.locationInWindow, from: nil))
-        let fire = (up != nil && up == pressedSlot) ? up : nil
-        pressedSlot = nil
+        let up = hitTag(at: convert(event.locationInWindow, from: nil))
+        let fire = (up >= 0 && up == pressedTag) ? up : -1
+        pressedTag = -1
+        if let kind = ShelfFilterKind(rawValue: fire) { controller?.selectFilter(kind); return }
         switch fire {
-        case .pin:       onTogglePin?()
-        case .close:     onClose?()
-        case .clipboard: onAddClipboard?()
-        case .collage:   onOpenCollage?()
-        case nil:        break
+        case 4: controller?.setExpanded(!(controller?.isExpanded ?? false), animated: true)
+        case 5: controller?.togglePinnedOpen()
+        case 6: controller?.isPinnedOpen = false; isPinned = false; controller?.hide(manual: true)
+        case 7: controller?.addFromClipboard()
+        case 8: controller?.triggerCollageStudio()
+        default: break
         }
     }
 
     private func syncToolTip() {
-        guard let slot = hoveredSlot else { FloatingTooltipHUD.hide(for: self); return }
+        guard hoveredTag >= 4, hoveredTag < 9 else { FloatingTooltipHUD.hide(for: self); return }
+        let anchor = slotRects()[hoveredTag]
+        guard !anchor.isEmpty else { FloatingTooltipHUD.hide(for: self); return }
         let tip: String
-        switch slot {
-        case .pin:       tip = isPinned ? L("取消钉住（离开后自动收起）") : L("钉住暂存架保持展开")
-        case .close:     tip = L("收起暂存架 (Esc)")
-        case .clipboard: tip = L("将当前剪贴板图片、文件或文本加入暂存架")
-        case .collage:   tip = L("打开多图拼接窗口（⌘+点击卡片可先自选顺序）")
+        switch hoveredTag {
+        case 4: tip = isExpanded ? L("收起") : L("展开")
+        case 5: tip = isPinned ? L("取消钉住（离开后自动收起）") : L("钉住暂存架保持展开")
+        case 6: tip = L("收起暂存架 (Esc)")
+        case 7: tip = L("将当前剪贴板图片、文件或文本加入暂存架")
+        case 8: tip = L("打开多图拼接窗口（⌘+点击卡片可先自选顺序）")
+        default: return
         }
-        FloatingTooltipHUD.show(tip, anchorRectInView: rect(for: slot), of: self)
+        FloatingTooltipHUD.show(tip, anchorRectInView: anchor, of: self)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let isDark = GeekTheme.isDark
+        let collageTitle = collageLabel
 
-        // Row 1 左侧：精炼计数标签
-        let countRect = CGRect(x: 1, y: 1, width: max(20, bounds.width - 50), height: 19)
-        GeekTheme.drawText(
-            L("%@ 项", itemCount),
-            in: countRect,
-            font: .monospacedDigitSystemFont(ofSize: 11.2, weight: .semibold),
-            color: isDark ? MSnipUITheme.rgba(0xFFFFFFC2) : NSColor(white: 0.24, alpha: 0.88)
-        )
+        if !isExpanded {
+            GeekTheme.drawText(
+                L("%@ 项", itemCount),
+                in: CGRect(x: 1, y: 1, width: max(20, bounds.width - 70), height: 19),
+                font: .monospacedDigitSystemFont(ofSize: 11.2, weight: .semibold),
+                color: isDark ? MSnipUITheme.rgba(0xFFFFFFC2) : NSColor(white: 0.24, alpha: 0.88)
+            )
+        }
 
-        // Row 1 右侧：原生 SF Symbol 幽灵图标按钮（钉住 / 关闭）
-        drawIconButton(
-            in: ctx, rect: rect(for: .pin),
-            symbol: isPinned ? "pin.fill" : "pin",
-            active: isPinned, hovered: hoveredSlot == .pin, pressed: pressedSlot == .pin,
-            danger: false, isDark: isDark
-        )
-        drawIconButton(
-            in: ctx, rect: rect(for: .close),
-            symbol: "xmark",
-            active: false, hovered: hoveredSlot == .close, pressed: pressedSlot == .close,
-            danger: true, isDark: isDark
-        )
+        let rects = slotRects()
+        for tag in 0..<9 where !rects[tag].isEmpty {
+            let r = rects[tag], hov = (hoveredTag == tag), prs = (pressedTag == tag)
+            if tag <= 3 {
+                let kind = ShelfFilterKind(rawValue: tag)!
+                Self.drawRowButton(in: ctx, rect: r, symbol: nil, title: "\(kind.title) \(filterCounts[kind])",
+                                   accented: kind == activeFilter, hovered: hov, pressed: prs, isDark: isDark)
+            } else if tag <= 6 {
+                let sym = tag == 4 ? (isExpanded ? "chevron.up" : "square.grid.2x2") : (tag == 5 ? (isPinned ? "pin.fill" : "pin") : "xmark")
+                Self.drawIconButton(in: ctx, rect: r, symbol: sym, active: tag == 5 && isPinned, hovered: hov, pressed: prs, danger: tag == 6, isDark: isDark)
+            } else {
+                Self.drawRowButton(in: ctx, rect: r, symbol: tag == 7 ? "plus.square.on.square" : "rectangle.split.2x2",
+                                   title: tag == 7 ? L("剪贴板") : collageTitle, accented: tag == 8 && selectedCount >= 2,
+                                   hovered: hov, pressed: prs, isDark: isDark)
+            }
+        }
 
-        // Row 2：剪贴板入架（半透明融背景质感）
-        drawRowButton(
-            in: ctx, rect: rect(for: .clipboard),
-            symbol: "plus.square.on.square", title: L("剪贴板"),
-            accented: false, hovered: hoveredSlot == .clipboard, pressed: pressedSlot == .clipboard,
-            isDark: isDark
-        )
-
-        // Row 3：拼图（多选 ≥ 2 张时优雅点亮强调色）
-        let collageTitle = selectedCount > 0 ? L("拼图 (%@)", selectedCount) : L("拼图")
-        drawRowButton(
-            in: ctx, rect: rect(for: .collage),
-            symbol: "rectangle.split.2x2", title: collageTitle,
-            accented: selectedCount >= 2, hovered: hoveredSlot == .collage, pressed: pressedSlot == .collage,
-            isDark: isDark
-        )
+        if isExpanded {
+            ctx.setFillColor((isDark ? MSnipUITheme.rgba(0xFFFFFF18) : MSnipUITheme.rgba(0x00000012)).cgColor)
+            ctx.fill(CGRect(x: 10, y: bounds.height - 1, width: max(0, bounds.width - 20), height: 1))
+        }
     }
 
-    private func drawIconButton(
+    static func drawIconButton(
         in ctx: CGContext, rect r: CGRect, symbol: String,
         active: Bool, hovered: Bool, pressed: Bool, danger: Bool, isDark: Bool
     ) {
@@ -489,34 +518,29 @@ final class ShelfActionRailView: NSView {
         GeekTheme.drawSymbol(symbol, pointSize: 10.5, weight: .semibold, in: r, alpha: 0.96, tint: tint)
     }
 
-    private func drawRowButton(
-        in ctx: CGContext, rect r: CGRect, symbol: String, title: String,
+    static func drawRowButton(
+        in ctx: CGContext, rect r: CGRect, symbol: String?, title: String,
         accented: Bool, hovered: Bool, pressed: Bool, isDark: Bool
     ) {
-        let fill: NSColor
-        let stroke: NSColor
-        let fg: NSColor
+        let fill: NSColor, stroke: NSColor, fg: NSColor
         if accented {
             fill = GeekTheme.accent.withAlphaComponent(pressed ? 0.96 : (hovered ? 0.92 : 0.86))
             stroke = GeekTheme.accent.withAlphaComponent(0.95)
             fg = .white
         } else {
-            fill = isDark
-                ? NSColor.white.withAlphaComponent(pressed ? 0.16 : (hovered ? 0.12 : 0.07))
-                : NSColor.black.withAlphaComponent(pressed ? 0.11 : (hovered ? 0.075 : 0.045))
-            stroke = isDark
-                ? NSColor.white.withAlphaComponent(hovered ? 0.18 : 0.10)
-                : NSColor.black.withAlphaComponent(hovered ? 0.14 : 0.08)
+            let base: NSColor = isDark ? .white : .black
+            fill = base.withAlphaComponent(pressed ? 0.14 : (hovered ? 0.10 : 0.06))
+            stroke = base.withAlphaComponent(hovered ? 0.16 : 0.09)
             fg = isDark ? MSnipUITheme.rgba(0xFFFFFFEB) : NSColor(white: 0.14, alpha: 0.94)
         }
-
-        ctx.saveGState()
-        ctx.drawRoundedRect(r.insetBy(dx: 0.5, dy: 0.5), radius: 7, fill: fill.cgColor, stroke: stroke.cgColor, lineWidth: 0.75)
-        ctx.restoreGState()
-
-        let iconR = CGRect(x: r.minX + 7, y: r.minY, width: 13, height: r.height)
-        GeekTheme.drawSymbol(symbol, pointSize: 10.8, weight: .medium, in: iconR, alpha: accented ? 0.96 : 0.82, tint: fg)
-        let textR = CGRect(x: iconR.maxX + 5, y: r.minY, width: r.maxX - iconR.maxX - 9, height: r.height)
-        GeekTheme.drawText(title, in: textR, font: .systemFont(ofSize: 11.2, weight: .medium), color: fg)
+        ctx.drawRoundedRect(r.insetBy(dx: 0.5, dy: 0.5), radius: symbol == nil ? 12 : 7, fill: fill.cgColor, stroke: stroke.cgColor, lineWidth: 0.75)
+        if let symbol {
+            let iconR = CGRect(x: r.minX + 7, y: r.minY, width: 13, height: r.height)
+            GeekTheme.drawSymbol(symbol, pointSize: 10.8, weight: .medium, in: iconR, alpha: accented ? 0.96 : 0.82, tint: fg)
+            GeekTheme.drawText(title, in: CGRect(x: iconR.maxX + 5, y: r.minY, width: r.maxX - iconR.maxX - 9, height: r.height),
+                               font: .systemFont(ofSize: 11.2, weight: .medium), color: fg)
+        } else {
+            GeekTheme.drawText(title, in: r, font: .systemFont(ofSize: 11.0, weight: .medium), color: fg, align: .center)
+        }
     }
 }

@@ -28,7 +28,6 @@ enum ShelfCardItem: Identifiable {
 /// 截图直接复用 `CaptureHistoryRing` 磁盘缓存（零重复落盘），额外仅轻量持久化用户拖入的文件路径与文本片段。
 @MainActor
 final class ShelfStore {
-    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "heic", "heif", "gif", "tiff", "tif", "bmp", "avif", "jfif"]
     private static let maxCustomCount = 16
     private static let defaultStoreURL: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -187,42 +186,28 @@ extension ShelfPanelController {
     }
 
     func buildCardView(for item: ShelfCardItem, timeFormatter: DateFormatter) -> ShelfCardView {
-        let thumb: NSImage?, title: String, sub: String, sym: String?, snippet: String?, canOCR: Bool, isFileNonImage: Bool
+        let title: String, sub: String, sym: String?, snippet: String?, canOCR: Bool, isFileNonImage: Bool, needsThumb: Bool
         switch item {
         case .history(let e):
-            thumb = historyRing.shelfThumbnail(for: e)
+            needsThumb = true
             title = e.isCollage ? L("并排对比") : timeFormatter.string(from: e.createdAt)
             sub = "\(e.pixelWidth)×\(e.pixelHeight)"; sym = "photo"; snippet = nil; canOCR = true; isFileNonImage = false
         case .custom(let c):
             if c.kind == .file, let p = c.filePath {
-                let u = URL(fileURLWithPath: p), ext = u.pathExtension.lowercased()
-                let isImg = ShelfStore.imageExtensions.contains(ext)
-                let isVid = ["mp4", "mov", "m4v"].contains(ext)
-                if isImg {
-                    thumb = ShelfStore.loadCardThumbnail(fileURL: u)
-                } else if isVid {
-                    thumb = MediaThumbnailLoader.cachedShelfThumbnail(for: u)
-                    if thumb == nil {
-                        MediaThumbnailLoader.loadThumbnail(for: u, use: .shelfCard) { [weak self] img in
-                            if img != nil { self?.refreshIfVisible() }
-                        }
-                    }
-                } else { thumb = nil }
+                let ext = URL(fileURLWithPath: p).pathExtension.lowercased()
+                let isImg = ShelfFilterKind.isImageExtension(ext)
+                let isVid = ShelfFilterKind.isRecordingExtension(ext) && ext != "gif"
+                needsThumb = isImg || isVid
                 title = c.title; sub = ext.isEmpty ? L("文件") : ext.uppercased()
                 sym = isImg ? "photo" : (isVid ? "film" : "doc.fill")
                 snippet = nil; canOCR = isImg; isFileNonImage = !isImg
             } else {
-                thumb = nil; title = c.title; sub = L("%@ 字", (c.textContent ?? "").count)
+                needsThumb = false; title = c.title; sub = L("%@ 字", (c.textContent ?? "").count)
                 sym = nil; snippet = c.textContent; canOCR = false; isFileNonImage = false
             }
         }
-        let card = ShelfCardView(item: item, thumbnail: thumb, title: title, subtitle: sub, symbol: sym, textSnippet: snippet, canOCR: canOCR, isFileNonImage: isFileNonImage)
-        card.onCopy = { [weak self] it in self?.handleCopy(it) }
-        card.onEdit = { [weak self] it in self?.handleEdit(it) }
-        card.onPin = { [weak self] it in self?.handlePin(it) }
-        card.onOCR = { [weak self] it in self?.handleOCR(it) }
-        card.onRemove = { [weak self] it in self?.handleRemove(it) }
-        card.dragWriterProvider = { [weak self] it in self?.pasteboardWriter(for: it) }
+        let card = ShelfCardView(item: item, thumbnail: nil, title: title, subtitle: sub, symbol: sym, textSnippet: snippet, canOCR: canOCR, isFileNonImage: isFileNonImage, needsThumbnail: needsThumb)
+        card.controller = self
         return card
     }
 
@@ -232,7 +217,7 @@ extension ShelfPanelController {
         case .custom(let c):
             if c.kind == .file, let p = c.filePath {
                 let u = URL(fileURLWithPath: p), ext = u.pathExtension.lowercased()
-                if ShelfStore.imageExtensions.contains(ext), ext != "gif", let cg = loadImage(at: p) {
+                if ShelfFilterKind.isImageExtension(ext), ext != "gif", let cg = loadImage(at: p) {
                     ClipboardAndSave.copyToClipboard(cgImage: cg, scaleFactor: NSScreen.main?.backingScaleFactor ?? 2.0)
                     ToastHUD.show(message: L("已复制暂存截图 · %@ × %@", cg.width, cg.height))
                 } else {
@@ -260,7 +245,7 @@ extension ShelfPanelController {
             if c.kind == .text, let txt = c.textContent { onPinText?(txt) }
             else if c.kind == .file, let p = c.filePath {
                 let u = URL(fileURLWithPath: p)
-                if ShelfStore.imageExtensions.contains(u.pathExtension.lowercased()), let cg = loadImage(at: p) {
+                if ShelfFilterKind.isImageExtension(u.pathExtension), let cg = loadImage(at: p) {
                     onPinImage?(cg, NSScreen.main?.backingScaleFactor ?? 2.0)
                 } else {
                     ClipboardAndSave.revealInFinder(u)
@@ -269,7 +254,7 @@ extension ShelfPanelController {
         }
     }
 
-    private func handleOCR(_ item: ShelfCardItem) {
+    func handleOCR(_ item: ShelfCardItem) {
         switch item {
         case .history(let e): onOCRHistory?(e)
         case .custom(let c):
@@ -292,7 +277,7 @@ extension ShelfPanelController {
         }
     }
 
-    private func pasteboardWriter(for item: ShelfCardItem) -> NSPasteboardWriting? {
+    func pasteboardWriter(for item: ShelfCardItem) -> NSPasteboardWriting? {
         switch item {
         case .history(let e): return historyRing.dragWriter(for: e)
         case .custom(let c): return c.kind == .file ? c.filePath.map { URL(fileURLWithPath: $0) as NSURL } : c.textContent as NSString?
@@ -325,6 +310,8 @@ final class ShelfEdgeWatcher {
     var panelScreenFrameProvider: (() -> NSRect?)?
     var isPinnedProvider: (() -> Bool)?
     var isVisibleProvider: (() -> Bool)?
+    var isExpandedProvider: (() -> Bool)?
+    var onCollapseExpanded: (() -> Void)?
 
     private var dragGlobalMonitor: Any?
     private var dragLocalMonitor: Any?
@@ -509,13 +496,19 @@ final class ShelfEdgeWatcher {
         if now >= max(peekUntilUptime, lastInsideUptime + 0.50) { onTriggerHide?() }
     }
 
+    func ensureEscMonitorForExpanded() {
+        guard escMonitor == nil else { return }
+        installEscAndTopBarDismissMonitors()
+    }
+
     private func installEscAndTopBarDismissMonitors() {
         stopTransientMonitors()
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
             guard ev.keyCode == 53 else { return }
             MainActor.assumeIsolated {
-                guard let self, self.isVisibleProvider?() == true,
-                      self.triggerMode != .alwaysShown, self.isPinnedProvider?() == false else { return }
+                guard let self, self.isVisibleProvider?() == true else { return }
+                if self.isExpandedProvider?() == true { self.onCollapseExpanded?(); return }
+                guard self.triggerMode != .alwaysShown, self.isPinnedProvider?() == false else { return }
                 self.onTriggerHide?()
             }
         }
